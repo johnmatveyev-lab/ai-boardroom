@@ -1,5 +1,5 @@
 /**
- * models.js — Live model catalog (NVIDIA NIM + static fallbacks)
+ * models.js — Live & frontier model catalog (v3.0)
  */
 
 import { Router } from 'express';
@@ -9,42 +9,26 @@ import {
   NVIDIA_CURATED_MODELS,
   resolveKey,
   catalogForProvider,
+  getActivePrimaryProvider,
 } from '../utils/providers.js';
+import { extractClientKeys } from '../utils/client_keys.js';
 import { env } from '../utils/env.js';
 
 const router = Router();
-
-function extractClientKeys(req) {
-  // Prefer header X-Provider-Keys: base64(json)
-  const hdr = req.headers['x-provider-keys'];
-  if (hdr) {
-    try {
-      return JSON.parse(Buffer.from(String(hdr), 'base64').toString('utf8'));
-    } catch {
-      /* ignore */
-    }
-  }
-  if (req.body?.providerKeys && typeof req.body.providerKeys === 'object') {
-    return req.body.providerKeys;
-  }
-  return {};
-}
 
 async function fetchNvidiaModels(apiKey) {
   const base = env('NVIDIA_BASE_URL', 'https://integrate.api.nvidia.com/v1').replace(/\/$/, '');
   const res = await fetch(`${base}/models`, {
     headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+    signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(8000) : undefined,
   });
-  if (!res.ok) {
-    throw new Error(`NVIDIA models ${res.status}`);
-  }
+  if (!res.ok) throw new Error(`NVIDIA models ${res.status}`);
   const data = await res.json();
   const list = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : [];
   return list
     .map((m) => {
       const id = m.id || m.name;
       if (!id) return null;
-      // Filter out pure embedding / non-chat when possible
       const lower = String(id).toLowerCase();
       if (lower.includes('embed') || lower.includes('rerank') || lower.includes('retrieval')) {
         return { id, name: id.split('/').pop(), tier: 'embed', chat: false };
@@ -54,15 +38,16 @@ async function fetchNvidiaModels(apiKey) {
     .filter(Boolean);
 }
 
-// GET /api/models — full catalog
+// GET /api/models — full catalog with live NVIDIA discovery when keyed
 router.get('/', async (req, res) => {
   const clientKeys = extractClientKeys(req);
   const catalog = staticModelCatalog().map((p) => ({
     ...p,
+    serverConfigured: !!p.configured,
+    clientConfigured: !!clientKeys[p.id],
     configured: !!resolveKey(p.id, clientKeys),
   }));
 
-  // Live NVIDIA catalog when key available
   const nvidiaKey = resolveKey('nvidia', clientKeys);
   if (nvidiaKey) {
     try {
@@ -70,7 +55,6 @@ router.get('/', async (req, res) => {
       const chatModels = live.filter((m) => m.chat !== false);
       const nvidiaEntry = catalog.find((c) => c.id === 'nvidia');
       if (nvidiaEntry && chatModels.length) {
-        // Merge live + curated (live first)
         const ids = new Set(chatModels.map((m) => m.id));
         const extras = NVIDIA_CURATED_MODELS.filter((m) => m.chat !== false && !ids.has(m.id));
         nvidiaEntry.models = [...chatModels, ...extras];
@@ -89,15 +73,15 @@ router.get('/', async (req, res) => {
 
   res.json({
     providers: catalog,
-    primary: 'nvidia',
+    primary: getActivePrimaryProvider(clientKeys),
     timestamp: new Date().toISOString(),
   });
 });
 
-// GET /api/models/providers — lightweight list
 router.get('/providers', (req, res) => {
   const clientKeys = extractClientKeys(req);
   res.json({
+    primary: getActivePrimaryProvider(clientKeys),
     providers: Object.values(PROVIDERS).map((p) => ({
       id: p.id,
       name: p.name,
@@ -109,7 +93,6 @@ router.get('/providers', (req, res) => {
   });
 });
 
-// GET /api/models/:provider
 router.get('/:provider', async (req, res) => {
   const { provider } = req.params;
   if (!PROVIDERS[provider]) {

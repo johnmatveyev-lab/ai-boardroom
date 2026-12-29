@@ -7,7 +7,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { mkdir } from 'fs/promises';
+import { ensureVaultReady, ensureUploadDir } from './utils/vault.js';
 import chatRoutes from './routes/chat.js';
 import sessionRoutes from './routes/session.js';
 import voiceRoutes from './routes/voice.js';
@@ -98,7 +98,7 @@ app.use('/api/execution', requireCodeExecEnabled, executionRoutes);
 app.use('/uploads', express.static(join(__dirname, 'uploads'), { index: false, fallthrough: true }));
 
 app.get('/health', (_req, res) => {
-  res.json({ ok: true, service: 'ai-boardroom', version: '2.3.0' });
+  res.json({ ok: true, service: 'ai-boardroom', version: '3.0.0' });
 });
 
 app.use('/api', (req, res) => {
@@ -118,8 +118,8 @@ app.use((err, _req, res, _next) => {
 
 async function start() {
   try {
-    await mkdir(join(__dirname, 'uploads'), { recursive: true });
-    await mkdir(join(__dirname, 'obsidian_vault'), { recursive: true });
+    await ensureUploadDir();
+    await ensureVaultReady();
   } catch {
     /* ignore */
   }
@@ -127,7 +127,7 @@ async function start() {
   if (IS_VERCEL || IS_TEST) return;
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`AI Boardroom v2.3.0 on 0.0.0.0:${PORT}`);
+    console.log(`AI Boardroom v3.0.0 on 0.0.0.0:${PORT}`);
   });
 }
 

@@ -11,24 +11,19 @@
 
 import { Router } from 'express';
 import multer from 'multer';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import { dirname } from 'path';
 import { processUploadedFile } from '../utils/file_processor.js';
-import { readVault, writeVault, appendVault, logSystemEvent } from '../utils/vault.js';
+import { readVault, writeVault, appendVault, logSystemEvent, ensureUploadDir } from '../utils/vault.js';
 import { routeToLLM } from '../utils/llm_router.js';
+import { extractClientKeys } from '../utils/client_keys.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-// ── Multer Configuration ────────────────────────────────────────────────────
-const UPLOAD_DIR = path.join(__dirname, '..', 'uploads');
-
+// ── Multer Configuration (Vercel-safe writable destination) ─────────────────
 const ALLOWED_MIMES = new Set([
   'image/jpeg',
   'image/png',
   'image/webp',
   'image/gif',
+  'image/heic',
+  'image/heif',
   'application/pdf',
   'text/plain',
   'text/markdown',
@@ -37,8 +32,12 @@ const ALLOWED_MIMES = new Set([
 ]);
 
 const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, UPLOAD_DIR),
-  filename: (req, file, cb) => {
+  destination: (_req, _file, cb) => {
+    ensureUploadDir()
+      .then((dir) => cb(null, dir))
+      .catch((err) => cb(err));
+  },
+  filename: (_req, file, cb) => {
     const ts = Date.now();
     const safe = file.originalname.replace(/[^a-z0-9.\-_]/gi, '_');
     cb(null, `${ts}-${safe}`);
@@ -69,18 +68,17 @@ router.post('/', upload.array('files', 5), async (req, res) => {
       return res.status(400).json({ error: 'No files uploaded' });
     }
 
-    const sessionId = req.body.sessionId || 'unknown';
     const userMessage = req.body.message || '';
+    const clientKeys = extractClientKeys(req);
 
     // Process each file
     const results = [];
     for (const file of req.files) {
       try {
-        const result = await processUploadedFile(file);
+        const result = await processUploadedFile(file, { clientKeys });
         results.push(result);
       } catch (err) {
         console.error(`[Upload] Error processing ${file.originalname}:`, err.message);
-        // Continue with next file on individual failure
       }
     }
 
@@ -135,6 +133,7 @@ router.post('/', upload.array('files', 5), async (req, res) => {
         prompt: narrativePrompt,
         role: 'jarvis',
         temperature: 0.5,
+        clientKeys,
       });
       jarvisResponse = llmResult.content;
 

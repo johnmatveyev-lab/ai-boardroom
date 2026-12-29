@@ -1,31 +1,22 @@
 /**
- * settings.js — Public settings schema + server capability probe
- * User keys live in browser localStorage; server only reports env-backed capabilities.
+ * settings.js — Public settings schema, capability probe & universal key tester (v3.0)
  */
 
 import { Router } from 'express';
 import {
   PROVIDERS,
-  DEFAULT_ROLE_MODELS,
   VOICE_PROVIDERS,
+  FAST_PROBE_MODELS,
   resolveKey,
   getServerKey,
+  getActivePrimaryProvider,
+  getEffectiveRoleModels,
 } from '../utils/providers.js';
+import { extractClientKeys } from '../utils/client_keys.js';
 import { env } from '../utils/env.js';
+import { authEnabled } from '../utils/auth.js';
 
 const router = Router();
-
-function extractClientKeys(req) {
-  const hdr = req.headers['x-provider-keys'];
-  if (hdr) {
-    try {
-      return JSON.parse(Buffer.from(String(hdr), 'base64').toString('utf8'));
-    } catch {
-      /* ignore */
-    }
-  }
-  return {};
-}
 
 router.get('/', (req, res) => {
   const clientKeys = extractClientKeys(req);
@@ -48,66 +39,70 @@ router.get('/', (req, res) => {
     description: v.description,
     envKey: v.envKey,
     serverConfigured: !!env(v.envKey),
-    clientConfigured: !!(clientKeys[v.id] || clientKeys[v.envKey === 'GEMINI_API_KEY' ? 'google' : v.id]),
+    clientConfigured: !!(clientKeys[v.id] || (v.id === 'gemini' && clientKeys.google)),
     configured:
       !!env(v.envKey) ||
       !!clientKeys[v.id] ||
-      (v.id === 'gemini' && !!clientKeys.google) ||
-      (v.id === 'openai' && !!clientKeys.openai) ||
-      (v.id === 'xai' && !!clientKeys.xai),
+      (v.id === 'gemini' && !!clientKeys.google),
   }));
 
+  const effectiveDefaults = getEffectiveRoleModels({}, clientKeys);
+
   res.json({
-    version: '2.3.0',
-    primaryProvider: 'nvidia',
+    version: '3.0.0',
+    primaryProvider: getActivePrimaryProvider(clientKeys),
+    authRequired: authEnabled(),
     providers,
     voice,
-    defaultRoleModels: DEFAULT_ROLE_MODELS,
-    roles: Object.keys(DEFAULT_ROLE_MODELS),
+    defaultRoleModels: effectiveDefaults,
+    roles: Object.keys(effectiveDefaults),
     notes: [
-      'API keys entered in the UI stay in your browser (localStorage) and are sent only to this app’s API.',
-      'Server environment keys (Vercel / .env) act as defaults when client keys are empty.',
-      'NVIDIA NIM is the primary model stack; OpenRouter free models are automatic fallbacks.',
+      'API keys entered in Settings stay in your browser (localStorage) and override empty server keys.',
+      'Server environment keys (Vercel / .env) are used automatically when browser keys are empty.',
+      'Smart routing automatically selects your highest-tier configured provider.',
     ],
     timestamp: new Date().toISOString(),
   });
 });
 
-// POST /api/settings/test-key — validate a provider key with a tiny request
+// POST /api/settings/test-key — validate ANY provider key (browser key OR server key if apiKey omitted)
 router.post('/test-key', async (req, res) => {
+  const started = Date.now();
   try {
     const { provider, apiKey, model } = req.body || {};
-    if (!provider || !apiKey) {
-      return res.status(400).json({ error: 'provider and apiKey required' });
+    if (!provider || !PROVIDERS[provider]) {
+      return res.status(400).json({ ok: false, error: 'Valid provider is required' });
     }
-    const p = PROVIDERS[provider];
-    if (!p) return res.status(400).json({ error: 'Unknown provider' });
 
-    const keys = { [provider]: apiKey };
+    const clientKeys = extractClientKeys(req);
+    const mergedKeys = apiKey ? { ...clientKeys, [provider]: String(apiKey).trim() } : clientKeys;
+    const effectiveKey = resolveKey(provider, mergedKeys);
+    if (!effectiveKey) {
+      return res.status(400).json({ ok: false, error: `No API key provided or configured on server for ${provider}` });
+    }
+
     const { routeToLLM } = await import('../utils/llm_router.js');
-    const testModel = model || (provider === 'nvidia'
-      ? 'nvidia/nemotron-mini-4b-instruct'
-      : provider === 'openrouter'
-        ? 'meta-llama/llama-3.1-8b-instruct:free'
-        : undefined);
+    const testModel = model || FAST_PROBE_MODELS[provider];
 
     const result = await routeToLLM({
       prompt: 'Reply with exactly: OK',
       role: 'jarvis',
       provider,
       model: testModel,
-      clientKeys: keys,
+      clientKeys: mergedKeys,
       temperature: 0,
+      maxTokens: 16,
     });
 
     res.json({
       ok: true,
-      provider,
+      provider: result.provider,
       model: result.model,
+      durationMs: result.durationMs || Date.now() - started,
       sample: String(result.content).slice(0, 120),
     });
   } catch (err) {
-    res.status(400).json({ ok: false, error: err.message });
+    res.status(400).json({ ok: false, error: err.message, durationMs: Date.now() - started });
   }
 });
 

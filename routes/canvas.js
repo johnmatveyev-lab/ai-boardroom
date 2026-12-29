@@ -1,12 +1,9 @@
 import { Router } from 'express';
-import fs from 'fs/promises';
-import path from 'path';
 import { BOARD_MODELS } from '../utils/llm_router.js';
-import { readVault, writeVault, logSystemEvent } from '../utils/vault.js';
+import { readVault, writeVault, logSystemEvent, isEphemeralVault } from '../utils/vault.js';
 import { requireWriteAuth } from '../utils/auth.js';
 
 const router = Router();
-const BASE_PATH = path.resolve(process.cwd());
 const CANVAS_STATE_FILE = '02_canvas_state.json';
 
 router.get('/diagram', async (req, res) => {
@@ -47,10 +44,9 @@ router.get('/diagram', async (req, res) => {
     });
   });
 
-  // Group 3: Active Tasks
+  // Group 3: Active Tasks (read through vault abstraction so serverless /tmp works)
   try {
-    const tasksPath = path.join(BASE_PATH, 'obsidian_vault', '01_active_projects.md');
-    const tasksData = await fs.readFile(tasksPath, 'utf-8');
+    const tasksData = await readVault('01_active_projects.md');
     
     const lines = tasksData.split('\n').filter(l => l.includes('- [ ]') || l.includes('- [x]'));
     
@@ -100,7 +96,7 @@ router.post('/state', requireWriteAuth, async (req, res) => {
     );
     await writeVault(CANVAS_STATE_FILE, toWrite);
     await logSystemEvent('system', 'CANVAS_STATE_SAVE', `Saved ${state.nodes.length} nodes, ${state.edges.length} edges`);
-    res.json({ success: true });
+    res.json({ success: true, storage: isEphemeralVault() ? 'ephemeral' : 'persistent' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

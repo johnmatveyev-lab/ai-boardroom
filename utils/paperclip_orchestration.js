@@ -1,6 +1,6 @@
 /**
- * Agent activity store — real in-process task tracking for the monitor UI.
- * Not an external Paperclip SaaS dependency; local boardroom orchestration log.
+ * Agent activity store — real in-process task tracking for the Agent Monitor UI (v3.0).
+ * Tracks dynamic busy/idle status, completion counts, latency, and per-seat board tasks.
  */
 
 const BOARD_AGENTS = {
@@ -16,29 +16,36 @@ const BOARD_AGENTS = {
 };
 
 const tasks = new Map();
-const MAX_TASKS = 200;
+const MAX_TASKS = 250;
 
 export function getAgent(role) {
   return BOARD_AGENTS[role] || BOARD_AGENTS.jarvis;
 }
 
 export function getAllAgents() {
-  return Object.values(BOARD_AGENTS).map((a) => ({
-    ...a,
-    status: 'idle',
-    activeTasks: [...tasks.values()].filter((t) => t.agentId === a.id && t.status === 'in_progress').length,
-  }));
+  const allTasks = [...tasks.values()];
+  return Object.values(BOARD_AGENTS).map((a) => {
+    const activeTasks = allTasks.filter((t) => t.agentId === a.id && t.status === 'in_progress').length;
+    const completedTasks = allTasks.filter((t) => t.agentId === a.id && t.status === 'done').length;
+    return {
+      ...a,
+      status: activeTasks > 0 ? 'busy' : 'idle',
+      activeTasks,
+      completedTasks,
+    };
+  });
 }
 
 export function createTask(agentId, title, description) {
+  const now = new Date().toISOString();
   const task = {
     id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
     agentId,
     title,
-    description,
+    description: String(description || ''),
     status: 'assigned',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    createdAt: now,
+    updatedAt: now,
     executionLog: [],
   };
   tasks.set(task.id, task);
@@ -55,18 +62,18 @@ export function updateTaskStatus(taskOrId, status, message) {
   task.status = status;
   task.updatedAt = new Date().toISOString();
   task.executionLog.push({
-    timestamp: new Date().toISOString(),
+    timestamp: task.updatedAt,
     status,
-    message,
+    message: String(message || status),
   });
   tasks.set(task.id, task);
   return task;
 }
 
-export async function orchestrateMessage({ message, sessionId = 'default', role = 'jarvis' }) {
+export async function orchestrateMessage({ message, sessionId = 'default', role = 'jarvis', label = 'Chat' }) {
   const agent = getAgent(role);
-  const task = createTask(agent.id, `Chat: "${String(message).slice(0, 48)}…"`, message);
-  updateTaskStatus(task, 'in_progress', `${agent.name} received directive`);
+  const task = createTask(agent.id, `${label}: "${String(message).slice(0, 56)}"`, message);
+  updateTaskStatus(task, 'in_progress', `${agent.name} started ${label.toLowerCase()}`);
   return { task, agent, sessionId, timestamp: new Date().toISOString() };
 }
 

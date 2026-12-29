@@ -10,11 +10,14 @@ import fs from 'fs/promises';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import dotenv from 'dotenv';
+import { GoogleGenAI } from '@google/genai';
 import { env } from '../utils/env.js';
 import { requireWriteAuth, localToolsEnabled } from '../utils/auth.js';
+import { extractClientKeys } from '../utils/client_keys.js';
 import { ensureInsideWorkspace, parseSafeCommand } from './tools.js';
 import { readVault, appendVault } from '../utils/vault.js';
-import { VOICE_PROVIDERS } from '../utils/providers.js';
+import { routeToLLM } from '../utils/llm_router.js';
+import { VOICE_PROVIDERS, getEffectiveRoleModels } from '../utils/providers.js';
 import {
   XAI_VOICE_MODELS,
   XAI_BUILTIN_VOICES,
@@ -27,19 +30,6 @@ dotenv.config({ quiet: true });
 const router = Router();
 const execFileAsync = promisify(execFile);
 const BASE_WORKSPACE = path.resolve(process.cwd());
-
-function extractClientKeys(req) {
-  const hdr = req.headers['x-provider-keys'];
-  if (hdr) {
-    try {
-      return JSON.parse(Buffer.from(String(hdr), 'base64').toString('utf8'));
-    } catch {
-      /* ignore */
-    }
-  }
-  if (req.body?.providerKeys) return req.body.providerKeys;
-  return {};
-}
 
 function keyFor(provider, clientKeys) {
   if (provider === 'gemini' || provider === 'google') {
@@ -54,17 +44,12 @@ async function loadVaultContext(customInstructions) {
   let systemLogs = '';
   let activeProjects = '';
   try {
-    const vaultPath = env('OBSIDIAN_VAULT_PATH', './obsidian_vault');
-    try {
-      systemLogs = await fs.readFile(path.join(vaultPath, '00_system_logs.md'), 'utf-8');
-    } catch {
-      /* ignore */
-    }
-    try {
-      activeProjects = await fs.readFile(path.join(vaultPath, '01_active_projects.md'), 'utf-8');
-    } catch {
-      /* ignore */
-    }
+    systemLogs = await readVault('00_system_logs.md');
+  } catch {
+    /* ignore */
+  }
+  try {
+    activeProjects = await readVault('01_active_projects.md');
   } catch {
     /* ignore */
   }
@@ -203,18 +188,9 @@ router.post('/token', async (req, res) => {
       });
     }
 
-    // ── Gemini Live ──────────────────────────────────────────────────────
+    // ── Gemini Live (ephemeral auth token preferred — never leaks server key) ──
     if (provider === 'gemini' || provider === 'google') {
-      // Only use browser-supplied Gemini key — never exfiltrate server GEMINI_API_KEY into client JS
-      const browserKey = clientKeys.google || clientKeys.gemini;
-      if (!browserKey) {
-        return res.status(400).json({
-          error: 'Gemini Live requires your key in Settings',
-          message: 'Paste a Gemini API key in Settings (browser-only). Server-side Gemini keys are not sent to the client for security.',
-        });
-      }
-      const model = env('GEMINI_LIVE_MODEL', 'models/gemini-2.5-flash-native-audio-preview-12-2025');
-      const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${browserKey}`;
+      const model = env('GEMINI_LIVE_MODEL', 'models/gemini-4-live');
       const setupMessage = {
         setup: {
           model,
@@ -229,7 +205,48 @@ router.post('/token', async (req, res) => {
           output_audio_transcription: {},
         },
       };
-      return res.json({ provider: 'gemini', wsUrl, setupMessage, protocol: 'gemini-bidi', sampleRate: 24000 });
+
+      // Try minting a short-lived single-use ephemeral token server-side
+      try {
+        const ai = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1alpha' } });
+        if (ai.authTokens?.create) {
+          const expireTime = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+          const newSessionExpireTime = new Date(Date.now() + 2 * 60 * 1000).toISOString();
+          const token = await ai.authTokens.create({
+            config: {
+              uses: 1,
+              expireTime,
+              newSessionExpireTime,
+              httpOptions: { apiVersion: 'v1alpha' },
+            },
+          });
+          if (token?.name) {
+            const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(token.name)}`;
+            return res.json({
+              provider: 'gemini',
+              model,
+              wsUrl,
+              ephemeral: true,
+              setupMessage,
+              protocol: 'gemini-bidi',
+              sampleRate: 24000,
+            });
+          }
+        }
+      } catch (e) {
+        console.warn('[voice] Gemini ephemeral token mint failed:', e.message);
+      }
+
+      // Fallback ONLY when user explicitly provided their own browser key (never leak server GEMINI_API_KEY)
+      const browserKey = clientKeys.google || clientKeys.gemini;
+      if (!browserKey) {
+        return res.status(502).json({
+          error: 'Could not mint Gemini Live ephemeral token',
+          message: 'Server Gemini key could not mint a Live ephemeral token. Paste your own Gemini key in Settings or check Gemini Live API access.',
+        });
+      }
+      const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(browserKey)}`;
+      return res.json({ provider: 'gemini', model, wsUrl, ephemeral: false, setupMessage, protocol: 'gemini-bidi', sampleRate: 24000 });
     }
 
     // ── OpenAI Realtime ──────────────────────────────────────────────────
@@ -320,52 +337,36 @@ async function executeVoiceTool(name, args = {}, clientKeys = {}) {
   if (name === 'get_system_status') {
     return {
       platform: 'AI Boardroom',
-      version: '2.3.0',
-      primaryProvider: 'nvidia',
+      version: '3.0.0',
       nvidiaConfigured: !!(clientKeys.nvidia || env('NVIDIA_API_KEY')),
+      googleConfigured: !!(clientKeys.google || env('GEMINI_API_KEY')),
       xaiConfigured: !!(clientKeys.xai || env('XAI_API_KEY')),
     };
   }
   if (name === 'list_board_members') {
-    // Lazy import chat board roles if available
-    try {
-      const { DEFAULT_ROLE_MODELS } = await import('../utils/providers.js');
-      return {
-        members: Object.entries(DEFAULT_ROLE_MODELS || {}).map(([role, m]) => ({
-          role,
-          provider: m.provider,
-          model: m.model,
-        })),
-      };
-    } catch {
-      return {
-        members: ['jarvis', 'architect', 'coder', 'creative', 'analyst', 'product', 'devops', 'security', 'qa'],
-      };
-    }
+    const effective = getEffectiveRoleModels({}, clientKeys);
+    return {
+      members: Object.entries(effective).map(([role, m]) => ({
+        role,
+        provider: m.provider,
+        model: m.model,
+      })),
+    };
   }
   if (name === 'consult_board') {
-    const base = `http://127.0.0.1:${env('PORT', '8080')}`;
-    const body = {
-      message: args.message,
-      role: args.role || 'jarvis',
-      sessionId: 'voice-agent',
-    };
-    const headers = { 'Content-Type': 'application/json' };
-    if (Object.keys(clientKeys).length) {
-      headers['X-Provider-Keys'] = Buffer.from(JSON.stringify(clientKeys)).toString('base64');
-    }
-    const r = await fetch(`${base}/api/chat`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
+    // Call routeToLLM directly in-process so this works on Vercel serverless (no localhost loopback)
+    const role = args.role || 'jarvis';
+    const result = await routeToLLM({
+      prompt: String(args.message || ''),
+      role,
+      clientKeys,
+      maxTokens: 600,
     });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || data.message || `chat ${r.status}`);
     return {
-      reply: data.response || data.reply || data.message || data.content || JSON.stringify(data).slice(0, 4000),
-      role: data.role || args.role || 'jarvis',
-      model: data.model,
-      provider: data.provider,
+      reply: result.content,
+      role: result.role,
+      model: result.model,
+      provider: result.provider,
     };
   }
   if (name === 'vault_read') {

@@ -107,15 +107,49 @@ test('Write endpoints enforce BOARDROOM_API_KEY when set', async () => {
   }
 });
 
-test('POST /api/session/stream runs demo board session cleanly', async () => {
+test('POST /api/session/stream runs demo board session cleanly with custom seats', async () => {
   const res = await fetch(`${baseUrl}/api/session/stream`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message: 'Design a secure auth system', sessionId: 'test-sess' }),
+    body: JSON.stringify({
+      message: 'Design a secure auth system',
+      sessionId: 'test-sess',
+      seats: ['architect', 'coder', 'product'],
+    }),
   });
   assert.equal(res.status, 200);
   const text = await res.text();
   assert.ok(text.includes('"type":"session"'));
+  assert.ok(text.includes('"seats":["architect","coder","product"]'));
   assert.ok(text.includes('"type":"packet"'));
   assert.ok(text.includes('"type":"done"'));
+});
+
+test('GET /api/models returns updated late-2026 frontier catalogs', async () => {
+  const res = await fetch(`${baseUrl}/api/models`);
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  const google = data.providers.find((p) => p.id === 'google');
+  const anthropic = data.providers.find((p) => p.id === 'anthropic');
+  const openai = data.providers.find((p) => p.id === 'openai');
+  const xai = data.providers.find((p) => p.id === 'xai');
+  assert.ok(google.models.some((m) => m.id === 'gemini-4-neon'));
+  assert.ok(anthropic.models.some((m) => m.id === 'claude-opus-5-6'));
+  assert.ok(openai.models.some((m) => m.id === 'gpt-6.3-astra'));
+  assert.ok(xai.models.some((m) => m.id === 'grok-4.7'));
+});
+
+test('GET /api/vault/sessions and chat history endpoints respond 200', async () => {
+  const sRes = await fetch(`${baseUrl}/api/vault/sessions`);
+  assert.equal(sRes.status, 200);
+  const sData = await sRes.json();
+  assert.ok(Array.isArray(sData.sessions));
+
+  const hRes = await fetch(`${baseUrl}/api/chat/history/test-thread-1`);
+  assert.equal(hRes.status, 200);
+  const hData = await hRes.json();
+  assert.deepEqual(hData.messages, []);
+
+  const dRes = await fetch(`${baseUrl}/api/chat/history/test-thread-1`, { method: 'DELETE' });
+  assert.equal(dRes.status, 200);
 });

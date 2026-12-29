@@ -21,7 +21,11 @@ const VoiceModule = (() => {
   let sessionReady = false;
 
   function headers() {
-    return window.__boardroomSettings?.getProviderKeysHeader?.() || {};
+    return (
+      window.__boardroomSettings?.getAuthHeaders?.() ||
+      window.__boardroomSettings?.getProviderKeysHeader?.() ||
+      {}
+    );
   }
 
   function preferredProvider() {
@@ -83,7 +87,7 @@ const VoiceModule = (() => {
       const provider = preferredProvider();
       if (voiceProviderLabel) {
         voiceProviderLabel.textContent =
-          provider === 'xai' ? 'Grok Voice' : provider === 'openai' ? 'ChatGPT' : provider;
+          provider === 'xai' ? 'Grok Voice' : provider === 'gemini' ? 'Gemini 4 Live' : provider === 'openai' ? 'ChatGPT Voice' : provider;
       }
 
       const res = await fetch('/api/voice/token', {
@@ -526,9 +530,9 @@ const VoiceModule = (() => {
         nextStartTime = 0;
       }
       if (playbackContext.state === 'suspended') playbackContext.resume();
-      const int16 = new Int16Array(arrayBuffer.byteLength % 2 ? arrayBuffer.slice(0, arrayBuffer.byteLength - 1) : arrayBuffer);
-      // If not aligned as Int16Array view:
-      const view = new Int16Array(arrayBuffer);
+      const aligned =
+        arrayBuffer.byteLength % 2 ? arrayBuffer.slice(0, arrayBuffer.byteLength - 1) : arrayBuffer;
+      const view = new Int16Array(aligned);
       const float32 = new Float32Array(view.length);
       for (let i = 0; i < view.length; i++) float32[i] = view[i] / 32768;
       const audioBuf = playbackContext.createBuffer(1, float32.length, rate);
@@ -598,9 +602,10 @@ const VoiceModule = (() => {
     voiceIndicator?.setAttribute('data-status', s);
     voiceBtn?.classList.toggle('active', s === 'listening' || s === 'speaking' || s === 'connecting');
     document.getElementById('composerShell')?.classList.toggle('is-voice', s === 'listening' || s === 'speaking');
+    const label = voiceProviderLabel?.textContent || 'Voice';
     const map = {
       idle: '',
-      connecting: 'Connecting to Grok Voice…',
+      connecting: `Connecting to ${label}…`,
       listening: 'Listening…',
       speaking: 'Speaking…',
       error: 'Voice error',

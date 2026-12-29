@@ -2,18 +2,18 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#07080c">
   <title>AI Boardroom</title>
-  <meta name="description" content="AI Boardroom: A production multi-agent platform where autonomous AI agents build, deploy, and test real software.">
+  <meta name="description" content="AI Boardroom: Multi-agent executive workspace with parallel board sessions, Decision Packets, persistent vault memory, and live voice.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/style.css">
-  
+
   <!-- Force Graph Library for Mind Map -->
   <script src="https://unpkg.com/force-graph"></script>
 </head>
@@ -47,17 +47,23 @@
         </div>
       </div>
       <div class="header-right">
-        <div class="status-indicator" id="statusIndicator">
+        <div class="status-indicator" id="statusIndicator" title="Provider connection status">
           <span class="status-dot"></span>
-          <span class="status-text">Initializing</span>
+          <span class="status-text">Connecting…</span>
         </div>
         <div class="header-actions" id="headerActions">
-          <button class="header-btn header-btn--priority" id="boardBtn" title="Board of Directors" type="button" aria-label="Board">
+          <button class="header-btn header-btn--priority" id="newSessionBtn" title="New Session" type="button" aria-label="New session">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+              <line x1="12" y1="5" x2="12" y2="19"/>
+              <line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+          </button>
+          <button class="header-btn header-btn--priority" id="boardBtn" title="Board & Session History" type="button" aria-label="Board and history" aria-expanded="false">
             <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18">
               <path d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z"/>
             </svg>
           </button>
-          <button class="header-btn header-btn--priority" id="settingsBtn" title="Settings — providers & models" type="button" aria-label="Settings">
+          <button class="header-btn header-btn--priority" id="settingsBtn" title="Settings — providers, models & voice" type="button" aria-label="Settings">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
               <circle cx="12" cy="12" r="3"></circle>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -69,7 +75,7 @@
               <path d="M3 12h6m6 0h6M12 3v6m0 6v6"></path>
             </svg>
           </button>
-          <button class="header-btn header-btn--secondary" id="canvasBtn" title="Implementation Canvas" type="button" aria-label="Canvas">
+          <button class="header-btn header-btn--secondary" id="canvasBtn" title="Architecture Canvas" type="button" aria-label="Canvas">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
               <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
               <line x1="3" y1="9" x2="21" y2="9"></line>
@@ -83,7 +89,7 @@
               <path d="M6 12h12M6 16h12"/>
             </svg>
           </button>
-          <button class="header-btn header-btn--secondary" id="monitorBtn" title="Paperclip Agent Monitor" type="button" aria-label="Monitor">
+          <button class="header-btn header-btn--secondary" id="monitorBtn" title="Agent Activity Monitor" type="button" aria-label="Monitor">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
               <polyline points="21 8 21 21 3 21 3 8"></polyline>
               <line x1="1" y1="4" x2="23" y2="4"></line>
@@ -101,20 +107,36 @@
 
     <!-- ── Main Content ──────────────────────────────────── -->
     <main id="main">
-      <!-- Board Panel (Sidebar) -->
-      <aside class="board-panel" id="boardPanel">
+      <!-- Board & History Panel (Sidebar) -->
+      <aside class="board-panel" id="boardPanel" aria-label="Board of Directors and Session History">
         <div class="panel-header">
-          <h2>Board of Directors</h2>
-          <button class="panel-close" id="panelClose">&times;</button>
+          <div class="panel-tabs" role="tablist">
+            <button type="button" class="panel-tab is-active" data-panel-tab="board" role="tab" aria-selected="true">Board</button>
+            <button type="button" class="panel-tab" data-panel-tab="history" role="tab" aria-selected="false">Sessions</button>
+          </div>
+          <button class="panel-close" id="panelClose" type="button" aria-label="Close panel">&times;</button>
         </div>
-        <div class="board-members" id="boardMembers">
-          <!-- Populated by JS -->
+
+        <div class="panel-pane" id="panelPaneBoard">
+          <div class="board-members" id="boardMembers">
+            <!-- Populated by JS -->
+          </div>
+          <div class="panel-header panel-subheader">
+            <h2>Live Analytics</h2>
+          </div>
+          <div class="analytics-metrics" id="analyticsMetrics" style="padding: 12px;">
+            <!-- Populated by JS -->
+          </div>
         </div>
-        <div class="panel-header" style="margin-top:20px; border-top: 1px solid var(--border-subtle); padding-top: 20px;">
-          <h2>Live Analytics</h2>
-        </div>
-        <div class="analytics-metrics" id="analyticsMetrics" style="padding: 12px;">
-          <!-- Populated by JS -->
+
+        <div class="panel-pane" id="panelPaneHistory" hidden>
+          <div class="history-toolbar">
+            <input type="search" class="history-search" id="historySearch" placeholder="Filter decisions…" />
+            <button type="button" class="history-refresh" id="historyRefresh" title="Refresh sessions">↻</button>
+          </div>
+          <div class="history-list" id="historyList">
+            <div class="history-empty">No board sessions recorded yet.</div>
+          </div>
         </div>
       </aside>
 
@@ -130,18 +152,18 @@
               <div class="orb-core"></div>
             </div>
             <h1>Give the board a directive.</h1>
-            <p class="welcome-sub">JARVIS briefs the seats. They deliberate in parallel. You get a Decision Packet — and minutes in the vault.</p>
+            <p class="welcome-sub">JARVIS briefs the seats. They deliberate in parallel, face a challenge, and output an actionable Decision Packet.</p>
             <div class="quick-actions">
-              <button class="quick-action" data-prompt="Ship an MVP for a local-services AI receptionist in 14 days. Constraints: Vercel, NVIDIA primary, one engineer.">
+              <button type="button" class="quick-action" data-prompt="Ship an MVP for a local-services AI receptionist in 14 days. Constraints: Vercel, one engineer, verifiable booking flow.">
                 <span>Ship an MVP</span>
               </button>
-              <button class="quick-action" data-prompt="Audit this boardroom product: what must be true before we call it a company OS, not a chat demo?">
+              <button type="button" class="quick-action" data-prompt="Audit this boardroom product: what must be true before we call it an executive OS instead of a chat demo?">
                 <span>Product audit</span>
               </button>
-              <button class="quick-action" data-prompt="Design the architecture for persistent company memory (sessions, decisions, GitHub) without boiling the ocean.">
+              <button type="button" class="quick-action" data-prompt="Design the architecture for persistent company memory (sessions, decisions, GitHub PRs) without boiling the ocean.">
                 <span>Memory architecture</span>
               </button>
-              <button class="quick-action" data-prompt="Go-to-market for an AI boardroom sold to agencies. Who buys, what they pay, what we refuse.">
+              <button type="button" class="quick-action" data-prompt="Go-to-market for an AI boardroom sold to agencies. Who buys, what they pay, what we refuse.">
                 <span>Go to market</span>
               </button>
             </div>
@@ -150,6 +172,10 @@
 
         <!-- Input Area — interactive composer -->
         <div class="input-area">
+          <div class="followup-banner" id="followupBanner" hidden>
+            <span class="followup-label" id="followupLabel"></span>
+            <button type="button" class="followup-clear" id="followupClear" aria-label="Clear follow-up context">&times;</button>
+          </div>
           <div class="file-chips" id="fileChips" hidden></div>
           <div class="composer-shell" id="composerShell">
             <div class="composer-wave-wrap" aria-hidden="true">
@@ -160,19 +186,22 @@
                 <button type="button" class="mode-seg-btn is-on" id="modeBoard" aria-pressed="true">Board</button>
                 <button type="button" class="mode-seg-btn" id="modeDirect" aria-pressed="false">Direct</button>
               </div>
-              <button type="button" class="input-role" id="inputRole" title="Change active agent" aria-haspopup="listbox" aria-expanded="false" role="button">
+              <button type="button" class="seats-chip" id="seatsChip" title="Pick board seats for this session" aria-expanded="false">
+                <span id="seatsChipLabel">Seats: Auto (3)</span>
+              </button>
+              <button type="button" class="input-role" id="inputRole" title="Change active agent" aria-haspopup="listbox" aria-expanded="false">
                 <span class="role-dot" data-role="jarvis"></span>
                 <span class="role-name">JARVIS</span>
               </button>
               <button type="button" class="model-chip" id="modelChip" title="Model settings">
                 <span class="model-chip-dot"></span>
-                <span id="modelChipLabel">Auto NIM</span>
+                <span id="modelChipLabel">Auto</span>
               </button>
               <span class="composer-spacer"></span>
               <span class="meta-model" id="metaModel"></span>
             </div>
             <div class="input-wrapper composer-main">
-              <button class="attach-btn" id="attachBtn" title="Attach local files (device only — not Google Drive)" type="button" aria-label="Attach files">
+              <button class="attach-btn" id="attachBtn" title="Attach local files" type="button" aria-label="Attach files">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
                   <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
                 </svg>
@@ -194,7 +223,7 @@
               </button>
             </div>
             <div class="input-meta composer-meta">
-              <span class="meta-hint"><kbd>Enter</kbd> send · Board session default · Direct for one seat</span>
+              <span class="meta-hint"><span class="meta-hint-kbd"><kbd>Enter</kbd> send · </span>Board session default · Direct for one seat</span>
             </div>
           </div>
         </div>
@@ -202,6 +231,24 @@
     </main>
   </div>
 
+  <!-- Custom Board Seat Picker Popover -->
+  <div class="seats-popover" id="seatsPopover" hidden>
+    <div class="seats-popover-head">
+      <strong>Select Board Seats (2–4)</strong>
+      <button type="button" class="seats-reset-btn" id="seatsResetBtn">Auto</button>
+    </div>
+    <div class="seats-popover-grid" id="seatsPopoverGrid">
+      <label class="seat-pill"><input type="checkbox" value="architect"><span>Architect</span></label>
+      <label class="seat-pill"><input type="checkbox" value="coder"><span>Coder</span></label>
+      <label class="seat-pill"><input type="checkbox" value="product"><span>Product</span></label>
+      <label class="seat-pill"><input type="checkbox" value="analyst"><span>Analyst</span></label>
+      <label class="seat-pill"><input type="checkbox" value="creative"><span>Creative</span></label>
+      <label class="seat-pill"><input type="checkbox" value="devops"><span>DevOps</span></label>
+      <label class="seat-pill"><input type="checkbox" value="security"><span>Security</span></label>
+      <label class="seat-pill"><input type="checkbox" value="qa"><span>QA</span></label>
+    </div>
+    <p class="seats-popover-hint">Leave unchecked to auto-seat the 3 best executives for your directive.</p>
+  </div>
 
   <!-- Mobile tools menu -->
   <div class="header-more-menu" id="headerMoreMenu" hidden>
@@ -278,8 +325,7 @@
     </div>
   </div>
 
-  <!-- Hidden File Input -->
-  <!-- Local pickers only — split so iOS opens Photos, not Files/Drive -->
+  <!-- Hidden File Inputs (local pickers only) -->
   <input type="file" id="fileInputPhotos" accept="image/*" multiple hidden data-source="photos-only" />
   <input type="file" id="fileInputCamera" accept="image/*" capture="environment" hidden data-source="camera-only" />
   <input type="file" id="fileInputDocs" accept=".pdf,.txt,.md,.csv,.docx,text/plain,text/markdown,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden data-source="docs-local" />
@@ -290,12 +336,12 @@
     <div class="voice-widget-header">
       <div class="voice-widget-title">LIVE VOICE · <span id="voiceProviderLabel">Grok Voice</span></div>
       <div class="voice-widget-controls">
-        <button class="voice-control-btn" id="voiceMinimizeBtn" title="Minimize/Expand">
+        <button type="button" class="voice-control-btn" id="voiceMinimizeBtn" title="Minimize/Expand" aria-label="Minimize voice widget">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M19 15l-7-7-7 7"/>
           </svg>
         </button>
-        <button class="voice-control-btn" id="voiceStopBtn" title="Disconnect">
+        <button type="button" class="voice-control-btn" id="voiceStopBtn" title="Disconnect" aria-label="Disconnect voice">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="18" y1="6" x2="6" y2="18"></line>
             <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -303,7 +349,7 @@
         </button>
       </div>
     </div>
-    
+
     <div class="voice-widget-body" id="voiceWidgetBody">
       <div class="voice-orb">
         <div class="voice-orb-ring voice-orb-ring--1"></div>
@@ -318,16 +364,18 @@
       </div>
       <div class="voice-status" id="voiceIndicator">Click mic to start</div>
     </div>
-    
+
     <div class="voice-transcript" id="voiceTranscript"></div>
+    <div class="voice-tool-log" id="voiceToolLog"></div>
   </div>
+
   <!-- Obsidian Mind Map Modal -->
   <div class="mindmap-modal" id="mindMapModal" hidden>
     <div class="mindmap-header">
       <h2>Neural Architecture</h2>
       <div class="mindmap-toolbar">
         <input type="search" id="mindmapSearch" class="mindmap-search" placeholder="Search nodes…" />
-        <select id="mindmapFilter" class="mindmap-filter">
+        <select id="mindmapFilter" class="mindmap-filter" aria-label="Filter layer">
           <option value="all">All layers</option>
           <option value="0">Hub</option>
           <option value="1">Core</option>
@@ -338,14 +386,17 @@
         <button type="button" id="mindmapFit" class="mindmap-fit">Fit</button>
         <span id="mindmapStats" class="mindmap-stats"></span>
       </div>
-      <button class="panel-close" id="mindMapClose">&times;</button>
+      <button type="button" class="panel-close" id="mindMapClose" aria-label="Close Mind Map">&times;</button>
     </div>
     <div id="mindmap-container"></div>
     <!-- Vault File Drawer -->
     <div class="mindmap-drawer" id="mindmapDrawer" hidden>
       <div class="mindmap-drawer-header">
         <div class="mindmap-drawer-title" id="mindmapDrawerTitle">File</div>
-        <button class="mindmap-drawer-close" id="mindmapDrawerClose">×</button>
+        <div class="mindmap-drawer-actions">
+          <button type="button" class="mindmap-fit" id="mindmapEditNoteBtn" hidden>Edit in Notepad</button>
+          <button type="button" class="mindmap-drawer-close" id="mindmapDrawerClose" aria-label="Close file preview">&times;</button>
+        </div>
       </div>
       <div class="mindmap-drawer-body">
         <pre class="mindmap-drawer-pre" id="mindmapDrawerContent"></pre>
@@ -355,7 +406,6 @@
 
   <!-- Implementation Canvas Modal -->
   <div class="canvas-modal" id="canvasModal" hidden>
-    <!-- Toolbar -->
     <div class="canvas-toolbar">
       <div class="canvas-toolbar-left">
         <span class="canvas-title">
@@ -364,49 +414,44 @@
         </span>
       </div>
       <div class="canvas-toolbar-center">
-        <button class="canvas-tool-btn active" id="toolSelect" title="Select & Move (V)">
+        <button type="button" class="canvas-tool-btn active" id="toolSelect" title="Select & Move (V)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M5 3l14 9-7 1-4 7z"/></svg>
           Select
         </button>
-        <button class="canvas-tool-btn" id="toolConnect" title="Connect Nodes (C)">
+        <button type="button" class="canvas-tool-btn" id="toolConnect" title="Connect Nodes (C)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
           Connect
         </button>
         <div class="canvas-tool-sep"></div>
-        <button class="canvas-tool-btn" id="toolAddRole" title="Add Role Node">+ Role</button>
-        <button class="canvas-tool-btn" id="toolAddGate" title="Add Gate Node">+ Gate</button>
-        <button class="canvas-tool-btn" id="toolAddNote" title="Add Note Node">+ Note</button>
-        <button class="canvas-tool-btn" id="toolAddTask" title="Add Task Node">+ Task</button>
+        <button type="button" class="canvas-tool-btn" id="toolAddRole" title="Add Role Node">+ Role</button>
+        <button type="button" class="canvas-tool-btn" id="toolAddGate" title="Add Gate Node">+ Gate</button>
+        <button type="button" class="canvas-tool-btn" id="toolAddNote" title="Add Note Node">+ Note</button>
+        <button type="button" class="canvas-tool-btn" id="toolAddTask" title="Add Task Node">+ Task</button>
         <div class="canvas-tool-sep"></div>
-        <button class="canvas-tool-btn" id="toolDeleteSelected" title="Delete Selected (Del)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
-          Delete
-        </button>
-        <button class="canvas-tool-btn" id="toolClearAll" title="Clear All">Clear All</button>
+        <button type="button" class="canvas-tool-btn" id="toolAutoLayout" title="Auto-arrange nodes by tier">Auto-Layout</button>
+        <button type="button" class="canvas-tool-btn" id="toolDeleteSelected" title="Delete Selected (Del)">Delete</button>
+        <button type="button" class="canvas-tool-btn" id="toolClearAll" title="Clear All">Clear All</button>
         <div class="canvas-tool-sep"></div>
-        <button class="canvas-tool-btn" id="toolSaveServer" title="Save canvas to vault">💾 Save</button>
-        <button class="canvas-tool-btn" id="toolLoadServer" title="Reload from server">↻ Reload</button>
+        <button type="button" class="canvas-tool-btn" id="toolSaveServer" title="Save canvas to vault">Save</button>
+        <button type="button" class="canvas-tool-btn" id="toolLoadServer" title="Reload from server">Reload</button>
       </div>
       <div class="canvas-toolbar-right">
-        <button class="canvas-tool-btn" id="toolZoomOut" title="Zoom Out">−</button>
+        <button type="button" class="canvas-tool-btn" id="toolZoomOut" title="Zoom Out">−</button>
         <span class="canvas-zoom-label" id="canvasZoomLabel">100%</span>
-        <button class="canvas-tool-btn" id="toolZoomIn" title="Zoom In">+</button>
-        <button class="canvas-tool-btn" id="toolZoomFit" title="Fit to Screen">Fit</button>
+        <button type="button" class="canvas-tool-btn" id="toolZoomIn" title="Zoom In">+</button>
+        <button type="button" class="canvas-tool-btn" id="toolZoomFit" title="Fit to Screen">Fit</button>
         <div class="canvas-tool-sep"></div>
-        <button class="panel-close" id="canvasClose">×</button>
+        <button type="button" class="panel-close" id="canvasClose" aria-label="Close Canvas">&times;</button>
       </div>
     </div>
 
-    <!-- Status bar -->
     <div class="canvas-statusbar" id="canvasStatusBar">
       <span id="canvasStatusText">Select mode — click nodes to select, drag to move</span>
       <span class="canvas-status-hint" id="canvasStatusHint">Double-click a node to edit</span>
     </div>
 
-    <!-- Viewport -->
     <div class="canvas-viewport" id="canvasViewport">
       <div class="canvas-world" id="canvasWorld">
-        <!-- SVG for edges -->
         <svg class="canvas-edges-svg" id="canvasEdgesSvg" xmlns="http://www.w3.org/2000/svg">
           <defs>
             <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -417,16 +462,14 @@
             </marker>
           </defs>
         </svg>
-        <!-- Nodes are injected here as DOM divs -->
         <div id="canvasNodes"></div>
       </div>
     </div>
 
-    <!-- Node Edit Drawer -->
     <div class="canvas-edit-drawer" id="canvasEditDrawer" hidden>
       <div class="canvas-edit-header">
         <span id="canvasEditTitle">Edit Node</span>
-        <button class="canvas-edit-close" id="canvasEditClose">×</button>
+        <button type="button" class="canvas-edit-close" id="canvasEditClose">&times;</button>
       </div>
       <div class="canvas-edit-body">
         <label class="canvas-edit-label">Title</label>
@@ -440,7 +483,7 @@
           <option value="gate">Gate / SOP</option>
           <option value="task">Task</option>
           <option value="note">Note</option>
-          <option value="hub">Hub</option>
+          <option value="hub">Hub / Decision</option>
         </select>
         <label class="canvas-edit-label">Status</label>
         <select class="canvas-edit-select" id="canvasEditNodeStatus">
@@ -450,13 +493,12 @@
           <option value="blocked">Blocked</option>
         </select>
         <div class="canvas-edit-actions">
-          <button class="canvas-edit-save" id="canvasEditSave">Save Changes</button>
-          <button class="canvas-edit-delete" id="canvasEditDelete">Delete Node</button>
+          <button type="button" class="canvas-edit-save" id="canvasEditSave">Save Changes</button>
+          <button type="button" class="canvas-edit-delete" id="canvasEditDelete">Delete Node</button>
         </div>
       </div>
     </div>
 
-    <!-- Connecting line (drawn while dragging to connect) -->
     <svg class="canvas-connecting-line" id="canvasConnectingLine" xmlns="http://www.w3.org/2000/svg" style="pointer-events:none;position:fixed;top:0;left:0;width:100%;height:100%;z-index:9999;display:none;">
       <path id="canvasConnectPath" fill="none" stroke="#6366f1" stroke-width="2" stroke-dasharray="6,4"/>
     </svg>
@@ -468,41 +510,43 @@
       <h2>Vault Notepad</h2>
       <div class="notepad-header-right">
         <span class="notepad-status" id="notepadStatus"></span>
-        <button class="panel-close" id="notepadClose">&times;</button>
+        <button type="button" class="panel-close" id="notepadClose" aria-label="Close Notepad">&times;</button>
       </div>
     </div>
     <div class="notepad-body">
       <aside class="notepad-sidebar">
         <div class="notepad-sidebar-top">
           <div class="notepad-label">Vault Files</div>
-          <button class="notepad-refresh" id="notepadRefresh" title="Refresh">↻</button>
+          <div class="notepad-sidebar-btns">
+            <button type="button" class="notepad-refresh" id="notepadNew" title="New note">+</button>
+            <button type="button" class="notepad-refresh" id="notepadRefresh" title="Refresh">↻</button>
+          </div>
         </div>
         <div class="notepad-files" id="notepadFiles"></div>
       </aside>
       <section class="notepad-editor">
         <div class="notepad-toolbar">
           <input class="notepad-path" id="notepadPath" type="text" placeholder="e.g. notes/today.md" />
-          <button class="notepad-btn" id="notepadLoad">Load</button>
-          <button class="notepad-btn notepad-btn--primary" id="notepadSave">Save</button>
+          <button type="button" class="notepad-btn" id="notepadPreviewToggle">Preview</button>
+          <button type="button" class="notepad-btn" id="notepadLoad">Load</button>
+          <button type="button" class="notepad-btn notepad-btn--primary" id="notepadSave">Save</button>
         </div>
         <textarea class="notepad-textarea" id="notepadText" placeholder="Write to the vault..."></textarea>
+        <div class="notepad-preview" id="notepadPreview" hidden></div>
         <div class="notepad-hint">Tip: Press <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>S</kbd> to save</div>
       </section>
     </div>
   </div>
 
-
-
   <!-- Local-only attach sheet -->
   <div class="attach-sheet" id="attachSheet" hidden>
     <div class="attach-sheet-panel" role="dialog" aria-labelledby="attachSheetTitle">
       <div class="attach-sheet-head">
-        <h3 id="attachSheetTitle">Attach from phone</h3>
+        <h3 id="attachSheetTitle">Attach local files</h3>
         <button type="button" class="panel-close" id="attachSheetClose" aria-label="Close">&times;</button>
       </div>
       <p class="attach-sheet-note">
-        <strong>Not linked to Google Drive.</strong> Use <em>Photo library</em> or <em>Camera</em> —
-        those open Apple Photos / camera only (no Drive folder).
+        <strong>Device files only.</strong> Choose photos, camera, or documents (PDF, Markdown, CSV, TXT, DOCX) to ingest into the Boardroom Vault and Canvas.
       </p>
       <div class="attach-sheet-actions">
         <button type="button" class="settings-btn settings-btn--primary attach-sheet-cta" id="attachPickPhotos">
@@ -516,10 +560,9 @@
         </button>
       </div>
       <p class="attach-sheet-warn" id="attachDocsWarn" hidden>
-        PDF/text opens your phone’s Files app. If Google Drive is installed, iOS may list it as a location —
-        this app still never signs into Drive. Prefer Photo library to avoid that screen.
+        PDF/text opens your device’s Files picker. This app never signs into Google Drive or external cloud storage.
       </p>
-      <p class="attach-sheet-hint">Max 5 files · 20MB each · keys stay on your device</p>
+      <p class="attach-sheet-hint">Max 5 files · 20MB each · analyzed via Gemini / configured LLM</p>
     </div>
   </div>
 
@@ -529,15 +572,14 @@
       <div class="settings-header">
         <div>
           <h2>Boardroom Settings</h2>
-          <p class="settings-sub">Setup checklist · API keys · connectors (all off by default)</p>
+          <p class="settings-sub">Providers · frontier models · server lock key · voice agent</p>
         </div>
-        <button class="panel-close" id="settingsClose" type="button">&times;</button>
+        <button class="panel-close" id="settingsClose" type="button" aria-label="Close Settings">&times;</button>
       </div>
       <div class="settings-body" id="settingsBody"></div>
       <div class="settings-footer">
         <span class="settings-status" id="settingsStatus"></span>
-        <button type="button" class="settings-btn settings-btn--danger" id="settingsDisconnectAll" title="Clear all keys and connectors from this browser">Disconnect all</button>
-        <button type="button" class="settings-btn" id="settingsTestNvidia">Test NVIDIA</button>
+        <button type="button" class="settings-btn settings-btn--danger" id="settingsDisconnectAll" title="Clear all keys from this browser">Clear keys</button>
         <button type="button" class="settings-btn" id="settingsTestVoice">Test Voice</button>
         <button type="button" class="settings-btn settings-btn--primary" id="settingsSave">Save</button>
       </div>
@@ -550,40 +592,39 @@
   <script src="/js/app.js"></script>
   <script src="/js/voice.js"></script>
   <script type="module">
-    import { initMindMap } from '/js/mindmap.js';
+    import { initMindMap, destroyMindMap } from '/js/mindmap.js';
     import { initCanvas } from '/js/canvas.js';
     import { initNotepad } from '/js/notepad.js';
     import { initUpload } from '/js/upload.js';
     import { initPaperclipMonitor } from '/js/paperclip_monitor.js';
 
-    document.getElementById('mindMapBtn').addEventListener('click', () => {
+    document.getElementById('mindMapBtn')?.addEventListener('click', () => {
       const modal = document.getElementById('mindMapModal');
+      if (!modal) return;
       modal.hidden = false;
       initMindMap();
     });
 
-    document.getElementById('mindMapClose').addEventListener('click', () => {
-      document.getElementById('mindMapModal').hidden = true;
+    document.getElementById('mindMapClose')?.addEventListener('click', () => {
+      const modal = document.getElementById('mindMapModal');
+      if (modal) modal.hidden = true;
+      destroyMindMap();
     });
 
-    // Implementation Canvas
-    document.getElementById('canvasBtn').addEventListener('click', () => {
+    document.getElementById('canvasBtn')?.addEventListener('click', () => {
       const modal = document.getElementById('canvasModal');
+      if (!modal) return;
       modal.hidden = false;
       initCanvas();
     });
 
-    document.getElementById('canvasClose').addEventListener('click', () => {
-      document.getElementById('canvasModal').hidden = true;
+    document.getElementById('canvasClose')?.addEventListener('click', () => {
+      const modal = document.getElementById('canvasModal');
+      if (modal) modal.hidden = true;
     });
 
-    // Vault Notepad
     initNotepad();
-
-    // File Upload
     initUpload();
-
-    // Paperclip Agent Monitor
     initPaperclipMonitor();
   </script>
 </body>

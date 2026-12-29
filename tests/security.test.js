@@ -140,6 +140,16 @@ test('classic frontend scripts load together without top-level identifier collis
   const escaped = sandbox.window.__boardroomUtils.escapeHtml('<script>alert("x&\'y")</script>');
   assert.equal(escaped, '&lt;script&gt;alert(&quot;x&amp;&#39;y&quot;)&lt;/script&gt;');
   assert.equal(sandbox.window.__boardroomUtils.escapeAttr('" onclick="alert(1)'), '&quot; onclick=&quot;alert(1)');
+
+  // Verify rich markdown renderer neutralizes XSS while rendering tables, code blocks, lists & links
+  const md = sandbox.window.__boardroomUtils.renderMarkdown(
+    '# Title\n\n<img src=x onerror=alert(1)>\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```js\nconst x = "<tag>";\n```\n\n- [x] Done'
+  );
+  assert.equal(md.includes('<img'), false, 'Markdown renderer allowed raw <img> tag');
+  assert.ok(md.includes('&lt;img src=x onerror=alert(1)&gt;'));
+  assert.ok(md.includes('<table class="md-table">'));
+  assert.ok(md.includes('&lt;tag&gt;'));
+  assert.ok(md.includes('is-done'));
 });
 
 test('no frontend file contains identity-replacement escapeHtml bug', async () => {

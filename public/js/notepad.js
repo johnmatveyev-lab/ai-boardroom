@@ -1,10 +1,5 @@
 /**
- * notepad.js — Vault Notepad (Obsidian Vault Editor)
- *
- * Minimal editor for markdown files in the local vault:
- * - List vault .md files
- * - Load a file by path
- * - Save content to /api/vault/write
+ * notepad.js — Vault Notepad v3.0 (Markdown editor + live preview + programmatic open)
  */
 
 export function initNotepad() {
@@ -12,6 +7,9 @@ export function initNotepad() {
   const modal = document.getElementById('notepadModal');
   const closeBtn = document.getElementById('notepadClose');
   const refreshBtn = document.getElementById('notepadRefresh');
+  const newBtn = document.getElementById('notepadNew');
+  const previewBtn = document.getElementById('notepadPreviewToggle');
+  const previewEl = document.getElementById('notepadPreview');
   const filesEl = document.getElementById('notepadFiles');
   const pathEl = document.getElementById('notepadPath');
   const textEl = document.getElementById('notepadText');
@@ -22,6 +20,11 @@ export function initNotepad() {
   if (!btn || !modal) return;
 
   let currentPath = '';
+  let previewMode = false;
+
+  function authHeaders() {
+    return window.__boardroomSettings?.getAuthHeaders?.() || {};
+  }
 
   function setStatus(text, type = '') {
     if (!statusEl) return;
@@ -29,10 +32,31 @@ export function initNotepad() {
     statusEl.dataset.type = type;
   }
 
-  function openModal() {
+  function setPreview(on) {
+    previewMode = !!on;
+    if (previewEl && textEl) {
+      previewEl.hidden = !previewMode;
+      textEl.hidden = previewMode;
+      if (previewMode) {
+        const render = window.__boardroomUtils?.renderMarkdown;
+        previewEl.innerHTML = render ? render(textEl.value || '_Empty note_') : escapeHtml(textEl.value || '');
+      }
+    }
+    if (previewBtn) previewBtn.textContent = previewMode ? 'Edit' : 'Preview';
+  }
+
+  function openModal(initialPath = '') {
     modal.hidden = false;
+    setPreview(false);
     setStatus('Loading vault…');
-    loadFileList().finally(() => setStatus(''));
+    loadFileList().finally(async () => {
+      if (initialPath) {
+        if (pathEl) pathEl.value = initialPath;
+        await loadFile(initialPath);
+      } else {
+        setStatus('');
+      }
+    });
     setTimeout(() => pathEl?.focus(), 50);
   }
 
@@ -45,7 +69,7 @@ export function initNotepad() {
     if (!filesEl) return;
     filesEl.innerHTML = '<div class="notepad-empty">Loading…</div>';
     try {
-      const res = await fetch('/api/vault');
+      const res = await fetch('/api/vault', { headers: authHeaders() });
       const data = await res.json();
       const files = (data.files || []).slice().sort();
       if (!files.length) {
@@ -53,21 +77,22 @@ export function initNotepad() {
         return;
       }
       filesEl.innerHTML = files
-        .map((f) => `
-          <button class="notepad-file${f === currentPath ? ' active' : ''}" data-path="${escapeAttr(f)}">
+        .map(
+          (f) => `
+          <button type="button" class="notepad-file${f === currentPath ? ' active' : ''}" data-path="${escapeAttr(f)}">
             ${escapeHtml(f)}
-          </button>
-        `)
+          </button>`
+        )
         .join('');
       filesEl.querySelectorAll('.notepad-file').forEach((b) => {
         b.addEventListener('click', async () => {
           const p = b.dataset.path || '';
           if (!p) return;
-          pathEl.value = p;
+          if (pathEl) pathEl.value = p;
           await loadFile(p);
         });
       });
-    } catch (e) {
+    } catch {
       filesEl.innerHTML = '<div class="notepad-empty">Failed to load vault.</div>';
     }
   }
@@ -77,15 +102,18 @@ export function initNotepad() {
     if (!p) return;
     setStatus('Loading…');
     try {
-      const res = await fetch(`/api/vault/${encodeURIComponent(p).replace(/%2F/g, '/')}`);
+      const res = await fetch(`/api/vault/${encodeURIComponent(p).replace(/%2F/g, '/')}`, {
+        headers: authHeaders(),
+      });
       if (!res.ok) throw new Error('Not found');
       const data = await res.json();
       currentPath = p;
       if (textEl) textEl.value = data.content || '';
+      if (previewMode) setPreview(true);
       setStatus(`Loaded ${p}`, 'ok');
       await loadFileList();
       setTimeout(() => setStatus(''), 1200);
-    } catch (e) {
+    } catch {
       setStatus(`Could not load ${p}`, 'error');
       setTimeout(() => setStatus(''), 2000);
     }
@@ -103,55 +131,65 @@ export function initNotepad() {
     try {
       const res = await fetch('/api/vault/write', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
           filePath: p,
           content: textEl?.value || '',
           actor: 'jarvis',
         }),
       });
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || 'Save failed');
+        throw new Error(data.message || data.error || `HTTP ${res.status}`);
       }
       currentPath = p;
-      setStatus(`Saved ${p}`, 'ok');
+      setStatus(data.storage === 'ephemeral' ? `Saved ${p} (session cache)` : `Saved ${p}`, 'ok');
       await loadFileList();
-      setTimeout(() => setStatus(''), 1200);
+      setTimeout(() => setStatus(''), 1500);
     } catch (e) {
       setStatus(e.message || 'Save failed', 'error');
-      setTimeout(() => setStatus(''), 2500);
+      setTimeout(() => setStatus(''), 3000);
     }
   }
 
-  btn.addEventListener('click', openModal);
+  btn.addEventListener('click', () => openModal());
   closeBtn?.addEventListener('click', closeModal);
   refreshBtn?.addEventListener('click', loadFileList);
-  loadBtn?.addEventListener('click', () => loadFile(pathEl.value));
+  newBtn?.addEventListener('click', () => {
+    const day = new Date().toISOString().slice(0, 10);
+    currentPath = '';
+    if (pathEl) pathEl.value = `notes/${day}-note.md`;
+    if (textEl) textEl.value = `# Note — ${day}\n\n`;
+    setPreview(false);
+    textEl?.focus();
+    setStatus('New draft', '');
+  });
+  previewBtn?.addEventListener('click', () => setPreview(!previewMode));
+  loadBtn?.addEventListener('click', () => loadFile(pathEl?.value));
   saveBtn?.addEventListener('click', saveFile);
 
-  // ESC closes
   document.addEventListener('keydown', (e) => {
     if (modal.hidden) return;
     if (e.key === 'Escape') closeModal();
+    const isSave = (e.key === 's' || e.key === 'S') && (e.metaKey || e.ctrlKey);
+    if (isSave) {
+      e.preventDefault();
+      saveFile();
+    }
   });
 
-  // Cmd/Ctrl+S to save
-  document.addEventListener('keydown', (e) => {
-    if (modal.hidden) return;
-    const isSave = (e.key === 's' || e.key === 'S') && (e.metaKey || e.ctrlKey);
-    if (!isSave) return;
-    e.preventDefault();
-    saveFile();
-  });
+  window.__boardroomNotepad = {
+    openFile: (filePath) => openModal(filePath),
+    close: closeModal,
+  };
 }
 
 function escapeHtml(text) {
+  if (window.__boardroomUtils?.escapeHtml) return window.__boardroomUtils.escapeHtml(text);
   const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-  return String(text).replace(/[&<>"']/g, (c) => map[c]);
+  return String(text ?? '').replace(/[&<>"']/g, (c) => map[c]);
 }
 
 function escapeAttr(text) {
-  return escapeHtml(text).replace(/"/g, '&quot;');
+  return escapeHtml(text);
 }
-

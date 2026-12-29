@@ -30,6 +30,11 @@ let panStart = null;
 // Persistence
 let isDirty = false;
 let saveTimer = null;
+let listenersBound = false;
+
+function authHeaders() {
+  return window.__boardroomSettings?.getAuthHeaders?.() || window.__boardroomSettings?.getProviderKeysHeader?.() || {};
+}
 
 // DOM refs
 let world, nodeLayer, svgEl, viewport;
@@ -75,10 +80,13 @@ export function initCanvas() {
   connectLine = document.getElementById('canvasConnectingLine');
   connectPath = document.getElementById('canvasConnectPath');
 
-  bindToolbar();
-  bindViewport();
-  bindKeyboard();
-  bindEditDrawer();
+  if (!listenersBound) {
+    bindToolbar();
+    bindViewport();
+    bindKeyboard();
+    bindEditDrawer();
+    listenersBound = true;
+  }
 
   // Load data from server
   loadFromServer();
@@ -124,22 +132,58 @@ async function loadStateFromServer() {
   return data.state;
 }
 
-async function saveStateToServer() {
-  if (!isDirty) return;
+async function saveStateToServer({ force = false } = {}) {
+  if (!isDirty && !force) return;
   setStatus('Saving canvas…', '');
   try {
     const res = await fetch('/api/canvas/state', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(getCanvasState()),
     });
-    if (!res.ok) throw new Error('Save failed');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || data.error || `HTTP ${res.status}`);
     clearDirty();
-    setStatus('Canvas saved', 'Saved to Obsidian vault');
-    setTimeout(() => setStatus('Select mode — click a node to select it', 'Double-click a node to edit it'), 800);
+    setStatus(
+      data.storage === 'ephemeral' ? 'Canvas saved (session cache)' : 'Canvas saved',
+      'Saved to Obsidian vault'
+    );
+    setTimeout(() => setStatus('Select mode — click a node to select it', 'Double-click a node to edit it'), 1400);
   } catch (err) {
-    setStatus('Canvas save failed', 'Check server logs and try again');
+    setStatus(`Canvas save failed: ${err.message}`, 'Check Settings → Server Lock Key if auth is enabled');
   }
+}
+
+function autoLayoutNodes() {
+  if (!nodes.length) return;
+  const tierOrder = { core: 0, role: 1, gate: 2, hub: 3, task: 4, note: 5 };
+  const buckets = new Map();
+  for (const n of nodes) {
+    const t = tierOrder[n.type] ?? 5;
+    if (!buckets.has(t)) buckets.set(t, []);
+    buckets.get(t).push(n);
+  }
+  const tiers = [...buckets.keys()].sort((a, b) => a - b);
+  let y = 80;
+  for (const tier of tiers) {
+    const row = buckets.get(tier);
+    const cols = Math.min(row.length, 5);
+    const spacingX = 260;
+    const totalW = (cols - 1) * spacingX;
+    const startX = Math.max(60, 620 - totalW / 2);
+    row.forEach((n, idx) => {
+      const c = idx % cols;
+      const r = Math.floor(idx / cols);
+      n.x = Math.round(startX + c * spacingX);
+      n.y = Math.round(y + r * 180);
+    });
+    y += Math.ceil(row.length / cols) * 195 + 30;
+  }
+  renderAll();
+  fitToScreen();
+  markDirty();
+  scheduleSave();
+  setStatus('Auto-arranged nodes by tier', 'Saved automatically');
 }
 
 // ── Server Load ───────────────────────────────────────────────────────────────
@@ -602,7 +646,8 @@ function bindToolbar() {
       setStatus('Canvas cleared', 'Add nodes with the toolbar buttons');
     }
   });
-  document.getElementById('toolSaveServer').addEventListener('click', saveStateToServer);
+  document.getElementById('toolAutoLayout')?.addEventListener('click', autoLayoutNodes);
+  document.getElementById('toolSaveServer').addEventListener('click', () => saveStateToServer({ force: true }));
   document.getElementById('toolLoadServer').addEventListener('click', loadFromServer);
 
   document.getElementById('toolZoomIn').addEventListener('click',  () => { zoom = Math.min(3, zoom * 1.2); applyTransform(); });
@@ -740,7 +785,7 @@ function bindKeyboard() {
     const isSave = (e.key === 's' || e.key === 'S') && (e.metaKey || e.ctrlKey);
     if (isSave) {
       e.preventDefault();
-      saveStateToServer();
+      saveStateToServer({ force: true });
       return;
     }
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;

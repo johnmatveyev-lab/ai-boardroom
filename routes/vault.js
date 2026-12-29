@@ -2,6 +2,7 @@ import { Router } from 'express';
 import fs from 'fs/promises';
 import path from 'path';
 import { readVault, listVault, writeVault, logSystemEvent } from '../utils/vault.js';
+import { requireWriteAuth } from '../utils/auth.js';
 
 const router = Router();
 const BASE_PATH = path.resolve(process.cwd());
@@ -89,7 +90,7 @@ router.get('/analytics', async (_req, res) => {
     lines.forEach((line) => {
       totalEvents++;
       const match = line.match(/\[(.*?)\]/g);
-      if (match && match.length >= 2) {
+      if (match && match.length >= 3) {
         const actor = match[1].replace('[', '').replace(']', '');
         const eventType = match[2].replace('[', '').replace(']', '');
 
@@ -139,7 +140,7 @@ router.get('/{*filepath}', async (req, res) => {
   }
 });
 
-router.post('/write', async (req, res) => {
+router.post('/write', requireWriteAuth, async (req, res) => {
   try {
     const { filePath, content, actor = 'system' } = req.body || {};
     if (!filePath || typeof filePath !== 'string') {

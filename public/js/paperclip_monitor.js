@@ -3,6 +3,16 @@
  * Displays real-time task execution and agent activity
  */
 
+function escHtml(s) {
+  if (window.__boardroomUtils?.escapeHtml) return window.__boardroomUtils.escapeHtml(s);
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function initPaperclipMonitor() {
   // Check if monitor button exists in header
   const monitorBtn = document.getElementById('monitorBtn');
@@ -114,10 +124,10 @@ async function loadAgents() {
         <div class="agent-card">
           <div class="agent-icon">◆</div>
           <div class="agent-info">
-            <h3>${agent.name}</h3>
-            <p class="role">${agent.role}</p>
-            <p class="description">${agent.description}</p>
-            <span class="agent-id">${agent.id}</span>
+            <h3>${escHtml(agent.name)}</h3>
+            <p class="role">${escHtml(agent.role)}</p>
+            <p class="description">${escHtml(agent.description)}</p>
+            <span class="agent-id">${escHtml(agent.id)}</span>
           </div>
         </div>
       `)
@@ -146,16 +156,16 @@ async function loadTasks() {
       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
       .slice(0, 20) // Show last 20 tasks
       .map(task => `
-        <div class="task-item status-${task.status}">
+        <div class="task-item status-${escHtml(task.status)}">
           <div class="task-header">
-            <span class="task-id">${task.id.substring(0, 12)}...</span>
-            <span class="task-status">${task.status}</span>
+            <span class="task-id">${escHtml(String(task.id || '').substring(0, 12))}...</span>
+            <span class="task-status">${escHtml(task.status)}</span>
           </div>
-          <p class="task-title">${task.title}</p>
-          <p class="task-description">${task.description.substring(0, 100)}...</p>
+          <p class="task-title">${escHtml(task.title)}</p>
+          <p class="task-description">${escHtml(String(task.description || '').substring(0, 100))}...</p>
           <div class="task-meta">
-            <small>Created: ${new Date(task.createdAt).toLocaleTimeString()}</small>
-            <small>Agent: ${task.agentId}</small>
+            <small>Created: ${escHtml(new Date(task.createdAt).toLocaleTimeString())}</small>
+            <small>Agent: ${escHtml(task.agentId)}</small>
           </div>
         </div>
       `)
@@ -184,7 +194,7 @@ async function loadLogs() {
       .sort((a, b) => b[1] - a[1])
       .map(([agent, count]) => `
         <div class="log-entry">
-          <strong>${agent}</strong>: ${count} events
+          <strong>${escHtml(agent)}</strong>: ${escHtml(count)} events
         </div>
       `)
       .join('');

@@ -1,231 +1,154 @@
 /**
- * code_executor.js — Sandbox Code Execution
- * Executes code in isolated environments with resource limits
+ * code_executor.js — Async, non-blocking sandboxed execution helpers
  *
- * Future: Integrate with E2B, Docker, or other sandboxing solutions
+ * Hardened in v2.3.0:
+ * - Uses async execFile (never blocks the Express event loop via spawnSync)
+ * - Strictly clamps timeout to [MIN_TIMEOUT, MAX_TIMEOUT]
+ * - Never invokes `sh -c` for shell commands
+ * - Scrubs all sensitive environment variables
  */
 
-import { execSync, spawnSync } from 'child_process';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'fs';
+import { execFile } from 'child_process';
+import { mkdtemp, writeFile, rm } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
 
-/**
- * Execution result
- * @typedef {Object} ExecutionResult
- * @property {boolean} success - Whether execution succeeded
- * @property {string} output - stdout output
- * @property {string} error - stderr output or error message
- * @property {number} exitCode - Process exit code
- * @property {number} duration - Execution time in ms
- */
+export const MIN_TIMEOUT = 500;
+export const MAX_TIMEOUT = 15000;
+const MAX_OUTPUT_BYTES = 1024 * 1024; // 1MB
 
-/**
- * Execute JavaScript code in an isolated sandbox
- * @param {string} code - JavaScript code to execute
- * @param {Object} options - Execution options
- * @param {number} options.timeout - Timeout in ms (default 5000)
- * @param {Object} options.env - Environment variables
- * @returns {ExecutionResult} Execution result
- */
+export function clampTimeout(timeout) {
+  const n = Number(timeout);
+  if (!Number.isFinite(n) || n <= 0) return 5000;
+  return Math.max(MIN_TIMEOUT, Math.min(MAX_TIMEOUT, Math.floor(n)));
+}
+
+function buildSafeEnv(extraEnv = {}) {
+  const cleanExtra = Object.fromEntries(
+    Object.entries(extraEnv || {}).filter(
+      ([k]) => typeof k === 'string' && !/KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL|AUTH|COOKIE/i.test(k)
+    )
+  );
+  return {
+    PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
+    HOME: tmpdir(),
+    LANG: process.env.LANG || 'C.UTF-8',
+    TMPDIR: tmpdir(),
+    NODE_ENV: 'sandbox',
+    ...cleanExtra,
+  };
+}
+
+function runExecFile(bin, args, opts) {
+  return new Promise((resolve) => {
+    const startTime = Date.now();
+    execFile(
+      bin,
+      args,
+      {
+        timeout: opts.timeout,
+        cwd: opts.cwd,
+        encoding: 'utf-8',
+        env: opts.env,
+        maxBuffer: MAX_OUTPUT_BYTES,
+      },
+      (error, stdout, stderr) => {
+        const duration = Date.now() - startTime;
+        if (error) {
+          resolve({
+            success: false,
+            output: String(stdout || '').slice(0, 64000),
+            error: error.killed
+              ? `Execution timed out after ${opts.timeout}ms`
+              : String(stderr || error.message || 'Execution failed').slice(0, 16000),
+            exitCode: typeof error.code === 'number' ? error.code : -1,
+            duration,
+          });
+          return;
+        }
+        resolve({
+          success: true,
+          output: String(stdout || '').slice(0, 64000),
+          error: String(stderr || '').slice(0, 16000),
+          exitCode: 0,
+          duration,
+        });
+      }
+    );
+  });
+}
+
 export async function executeJavaScript(code, options = {}) {
-  const { timeout = 5000, env = {} } = options;
-  const startTime = Date.now();
-
+  const timeout = clampTimeout(options.timeout);
+  let tempDir;
   try {
-    // Create temp file for code
-    const tempDir = mkdtempSync(join(tmpdir(), 'boardroom-'));
-    const codeFile = join(tempDir, 'script.js');
-
-    try {
-      writeFileSync(codeFile, code, 'utf-8');
-
-      // Execute with timeout and resource limits
-      const result = spawnSync('node', [codeFile], {
-        timeout,
-        encoding: 'utf-8',
-        env: {
-          PATH: process.env.PATH,
-          HOME: process.env.HOME,
-          LANG: process.env.LANG || 'C.UTF-8',
-          TMPDIR: process.env.TMPDIR || '/tmp',
-          NODE_ENV: 'sandbox',
-          ...Object.fromEntries(
-            Object.entries(env || {}).filter(([k]) => !/KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL/i.test(k))
-          ),
-        },
-        maxBuffer: 10 * 1024 * 1024, // 10MB
-      });
-
-      const duration = Date.now() - startTime;
-
-      if (result.error) {
-        return {
-          success: false,
-          output: '',
-          error: result.error.message,
-          exitCode: result.status || -1,
-          duration,
-        };
-      }
-
-      return {
-        success: result.status === 0,
-        output: result.stdout || '',
-        error: result.stderr || '',
-        exitCode: result.status || 0,
-        duration,
-      };
-    } finally {
-      // Cleanup temp files
-      try {
-        rmSync(tempDir, { recursive: true, force: true });
-      } catch (err) {
-        console.warn('[CodeExecutor] Failed to cleanup temp dir:', err.message);
-      }
-    }
+    tempDir = await mkdtemp(join(tmpdir(), 'boardroom-js-'));
+    const codeFile = join(tempDir, 'script.mjs');
+    await writeFile(codeFile, String(code), 'utf-8');
+    return await runExecFile(process.execPath, ['--disallow-code-generation-from-strings', codeFile], {
+      timeout,
+      cwd: tempDir,
+      env: buildSafeEnv(options.env),
+    });
   } catch (err) {
     return {
       success: false,
       output: '',
       error: err.message,
       exitCode: -1,
-      duration: Date.now() - startTime,
+      duration: 0,
     };
+  } finally {
+    if (tempDir) {
+      await rm(tempDir, { recursive: true, force: true }).catch(() => {});
+    }
   }
 }
 
-/**
- * Execute Python code in an isolated sandbox
- * @param {string} code - Python code to execute
- * @param {Object} options - Execution options
- * @returns {ExecutionResult} Execution result
- */
 export async function executePython(code, options = {}) {
-  const { timeout = 5000, env = {} } = options;
-  const startTime = Date.now();
-
+  const timeout = clampTimeout(options.timeout);
+  let tempDir;
   try {
-    const tempDir = mkdtempSync(join(tmpdir(), 'boardroom-'));
+    tempDir = await mkdtemp(join(tmpdir(), 'boardroom-py-'));
     const codeFile = join(tempDir, 'script.py');
-
-    try {
-      writeFileSync(codeFile, code, 'utf-8');
-
-      const result = spawnSync('python3', [codeFile], {
-        timeout,
-        encoding: 'utf-8',
-        env: {
-          PATH: process.env.PATH,
-          HOME: process.env.HOME,
-          LANG: process.env.LANG || 'C.UTF-8',
-          TMPDIR: process.env.TMPDIR || '/tmp',
-          NODE_ENV: 'sandbox',
-          ...Object.fromEntries(
-            Object.entries(env || {}).filter(([k]) => !/KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL/i.test(k))
-          ),
-        },
-        maxBuffer: 10 * 1024 * 1024,
-      });
-
-      const duration = Date.now() - startTime;
-
-      if (result.error) {
-        return {
-          success: false,
-          output: '',
-          error: result.error.message,
-          exitCode: result.status || -1,
-          duration,
-        };
-      }
-
-      return {
-        success: result.status === 0,
-        output: result.stdout || '',
-        error: result.stderr || '',
-        exitCode: result.status || 0,
-        duration,
-      };
-    } finally {
-      try {
-        rmSync(tempDir, { recursive: true, force: true });
-      } catch (err) {
-        console.warn('[CodeExecutor] Failed to cleanup temp dir:', err.message);
-      }
-    }
+    await writeFile(codeFile, String(code), 'utf-8');
+    return await runExecFile('python3', ['-I', codeFile], {
+      timeout,
+      cwd: tempDir,
+      env: buildSafeEnv(options.env),
+    });
   } catch (err) {
     return {
       success: false,
       output: '',
       error: err.message,
       exitCode: -1,
-      duration: Date.now() - startTime,
+      duration: 0,
     };
+  } finally {
+    if (tempDir) {
+      await rm(tempDir, { recursive: true, force: true }).catch(() => {});
+    }
   }
 }
 
 /**
- * Execute shell command
- * @param {string} command - Shell command to execute
- * @param {Object} options - Execution options
- * @returns {ExecutionResult} Execution result
+ * Execute an allowlisted command directly via execFile (no shell interpolation).
  */
 export async function executeShell(command, options = {}) {
-  const { timeout = 5000, env = {} } = options;
-  const startTime = Date.now();
-
-  try {
-    const result = spawnSync('sh', ['-c', command], {
-      timeout,
-      encoding: 'utf-8',
-      env: {
-          PATH: process.env.PATH,
-          HOME: process.env.HOME,
-          LANG: process.env.LANG || 'C.UTF-8',
-          TMPDIR: process.env.TMPDIR || '/tmp',
-          NODE_ENV: 'sandbox',
-          ...Object.fromEntries(
-            Object.entries(env || {}).filter(([k]) => !/KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL/i.test(k))
-          ),
-        },
-      maxBuffer: 10 * 1024 * 1024,
-    });
-
-    const duration = Date.now() - startTime;
-
-    if (result.error) {
-      return {
-        success: false,
-        output: '',
-        error: result.error.message,
-        exitCode: result.status || -1,
-        duration,
-      };
-    }
-
-    return {
-      success: result.status === 0,
-      output: result.stdout || '',
-      error: result.stderr || '',
-      exitCode: result.status || 0,
-      duration,
-    };
-  } catch (err) {
-    return {
-      success: false,
-      output: '',
-      error: err.message,
-      exitCode: -1,
-      duration: Date.now() - startTime,
-    };
+  const timeout = clampTimeout(options.timeout);
+  const parts = String(command || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) {
+    return { success: false, output: '', error: 'Empty command', exitCode: -1, duration: 0 };
   }
+  const [bin, ...args] = parts;
+  return runExecFile(bin, args, {
+    timeout,
+    cwd: options.cwd || process.cwd(),
+    env: buildSafeEnv(options.env),
+  });
 }
 
-/**
- * Create an execution environment context
- * Tracks execution history and resources
- */
 export class ExecutionContext {
   constructor(sessionId = 'default') {
     this.sessionId = sessionId;
@@ -235,9 +158,6 @@ export class ExecutionContext {
     this.failureCount = 0;
   }
 
-  /**
-   * Record an execution
-   */
   recordExecution(language, code, result) {
     this.executions.push({
       timestamp: new Date().toISOString(),
@@ -245,20 +165,17 @@ export class ExecutionContext {
       codeLength: code.length,
       success: result.success,
       duration: result.duration,
-      outputLength: result.output.length,
+      outputLength: (result.output || '').length,
     });
+    if (this.executions.length > 100) {
+      this.executions = this.executions.slice(-100);
+    }
 
     this.totalDuration += result.duration;
-    if (result.success) {
-      this.successCount++;
-    } else {
-      this.failureCount++;
-    }
+    if (result.success) this.successCount++;
+    else this.failureCount++;
   }
 
-  /**
-   * Get execution summary
-   */
   getSummary() {
     return {
       sessionId: this.sessionId,
@@ -274,6 +191,9 @@ export class ExecutionContext {
 }
 
 export default {
+  MIN_TIMEOUT,
+  MAX_TIMEOUT,
+  clampTimeout,
   executeJavaScript,
   executePython,
   executeShell,

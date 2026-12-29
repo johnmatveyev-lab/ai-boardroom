@@ -1,6 +1,6 @@
 {
   "name": "ai-boardroom",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "type": "module",
   "main": "server.js",
   "scripts": {
@@ -20,16 +20,18 @@
   ],
   "author": "",
   "license": "ISC",
-  "description": "AI Boardroom \u2014 multi-agent platform with streaming chat, multi-provider LLMs, Grok Voice",
+  "description": "AI Boardroom — multi-agent platform with parallel board sessions, streaming chat, multi-provider LLMs, and live voice",
   "dependencies": {
-    "@google/genai": "^1.49.0",
+    "@google/genai": "^1.52.0",
     "cors": "^2.8.6",
-    "dotenv": "^17.4.1",
-    "express": "^5.2.1",
+    "dotenv": "^17.4.2",
+    "express": "^5.3.0",
     "mime-types": "^3.0.2",
-    "multer": "^2.1.1",
-    "node-fetch": "^3.3.2",
-    "uuid": "^13.0.0",
-    "ws": "^8.20.0"
+    "multer": "^2.5.0",
+    "uuid": "^13.0.2",
+    "ws": "^8.23.4"
+  },
+  "overrides": {
+    "protobufjs": "^8.0.1"
   }
 }

@@ -1,8 +1,8 @@
 /**
  * session.js — Board session theater (parallel seats + decision packet)
  */
-
-const ROLE_NAMES = {
+(() => {
+const ROLE_NAMES = window.__boardroomUtils?.ROLE_SHORT_NAMES || {
   jarvis: 'JARVIS',
   architect: 'Architect',
   coder: 'Coder',
@@ -22,11 +22,13 @@ const PHASE_LABEL = {
 };
 
 function escapeHtml(text) {
+  if (window.__boardroomUtils?.escapeHtml) return window.__boardroomUtils.escapeHtml(text);
   return String(text ?? '')
-    .replace(/&/g, '&')
-    .replace(/</g, '<')
-    .replace(/>/g, '>')
-    .replace(/"/g, '"');
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function mdLite(text) {
@@ -170,20 +172,22 @@ async function runBoardSession({ message, api, signal, onStatus }) {
     } else if (ev.type === 'phase') {
       setPhase(ev.phase);
     } else if (ev.type === 'member_start') {
-      buffers[ev.role] = buffers[ev.role] || '';
+      const bufKey = `${ev.phase || 'default'}:${ev.role || 'jarvis'}`;
+      buffers[bufKey] = '';
       if (ev.phase === 'brief') briefWrap.hidden = false;
       else if (ev.phase === 'deliberate') ensureColumn(grid, ev.role);
       else if (ev.phase === 'challenge') {
         challengeWrap.hidden = false;
-        challengeHead.innerHTML = `<span class="role-dot" data-role="${ev.role}"></span> Challenge — ${escapeHtml(ROLE_NAMES[ev.role] || ev.role)}`;
+        challengeHead.innerHTML = `<span class="role-dot" data-role="${escapeHtml(ev.role)}"></span> Challenge — ${escapeHtml(ROLE_NAMES[ev.role] || ev.role)}`;
       }
     } else if (ev.type === 'delta') {
-      buffers[ev.role] = (buffers[ev.role] || '') + (ev.delta || '');
-      if (ev.phase === 'brief') briefEl.innerHTML = mdLite(buffers[ev.role]);
-      else if (ev.phase === 'challenge') challengeBody.innerHTML = mdLite(buffers[ev.role]);
+      const bufKey = `${ev.phase || 'default'}:${ev.role || 'jarvis'}`;
+      buffers[bufKey] = (buffers[bufKey] || '') + (ev.delta || '');
+      if (ev.phase === 'brief') briefEl.innerHTML = mdLite(buffers[bufKey]);
+      else if (ev.phase === 'challenge') challengeBody.innerHTML = mdLite(buffers[bufKey]);
       else if (ev.phase === 'deliberate') {
         const col = ensureColumn(grid, ev.role);
-        col.querySelector('.session-col-body').innerHTML = mdLite(buffers[ev.role]);
+        col.querySelector('.session-col-body').innerHTML = mdLite(buffers[bufKey]);
       }
       messagesEl.scrollTop = messagesEl.scrollHeight;
     } else if (ev.type === 'member_done') {
@@ -253,3 +257,4 @@ async function runBoardSession({ message, api, signal, onStatus }) {
 }
 
 window.__boardSession = { runBoardSession };
+})();

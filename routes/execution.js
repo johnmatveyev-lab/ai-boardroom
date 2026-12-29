@@ -1,35 +1,46 @@
 /**
- * execution.js — Code Execution API (protected by requireAuth when key set)
+ * execution.js — Code Execution API (gated by requireCodeExecEnabled + requireAuth)
  */
 
 import { Router } from 'express';
-import { executeJavaScript, executePython, executeShell, ExecutionContext } from '../utils/code_executor.js';
+import { executeJavaScript, executePython, executeShell, clampTimeout, ExecutionContext } from '../utils/code_executor.js';
 import { logSystemEvent } from '../utils/vault.js';
 
 const router = Router();
 const contexts = new Map();
+const MAX_CONTEXTS = 100;
 
 const SHELL_ALLOW = [
   /^node\s+--version$/,
   /^npm\s+--version$/,
   /^python3?\s+--version$/,
-  /^ls(\s+-[alA]+)?(\s+\.[\w./-]*)?$/,
+  /^ls(\s+-[alA]+)?(\s+\.?[\w./-]*)?$/,
   /^pwd$/,
   /^date$/,
   /^echo\s+[\w\s./_-]+$/,
-  /^git\s+(status|log|branch|diff)(\s+.*)?$/,
+  /^git\s+(status|branch)(\s+--short|\s+-sb|\s+-a)?$/,
+  /^git\s+log(\s+-[n0-9]+|\s+--oneline)*$/,
+  /^git\s+diff\s+--stat$/,
 ];
 
 function getContext(sessionId = 'default') {
-  if (!contexts.has(sessionId)) {
-    contexts.set(sessionId, new ExecutionContext(sessionId));
+  const key = String(sessionId || 'default').slice(0, 64);
+  if (!contexts.has(key)) {
+    contexts.set(key, new ExecutionContext(key));
+    if (contexts.size > MAX_CONTEXTS) {
+      const oldest = contexts.keys().next().value;
+      contexts.delete(oldest);
+    }
   }
-  return contexts.get(sessionId);
+  return contexts.get(key);
 }
 
-function isShellAllowed(command) {
+export function isShellAllowed(command) {
+  if (typeof command !== 'string') return false;
   const c = command.trim();
-  if (/[;&|`$<>\\\n\r]/.test(c)) return false;
+  if (!c || c.length > 200) return false;
+  if (/[;&|`$<>\\\n\r'"(){}]/.test(c)) return false;
+  if (c.includes('..') || /\.env|\.git\b/i.test(c)) return false;
   return SHELL_ALLOW.some((re) => re.test(c));
 }
 
@@ -44,7 +55,7 @@ router.post('/javascript', async (req, res) => {
     }
 
     const context = getContext(sessionId);
-    const result = await executeJavaScript(code, { timeout });
+    const result = await executeJavaScript(code, { timeout: clampTimeout(timeout) });
     context.recordExecution('javascript', code, result);
     try {
       await logSystemEvent('coder', 'CODE_EXECUTED', `JavaScript: ${result.success ? 'ok' : 'fail'} ${result.duration}ms`);
@@ -60,7 +71,7 @@ router.post('/javascript', async (req, res) => {
     });
   } catch (err) {
     console.error('[EXECUTION ERROR]', err.message);
-    res.status(500).json({ error: 'Execution failed', details: err.message });
+    res.status(500).json({ error: 'Execution failed' });
   }
 });
 
@@ -75,7 +86,7 @@ router.post('/python', async (req, res) => {
     }
 
     const context = getContext(sessionId);
-    const result = await executePython(code, { timeout });
+    const result = await executePython(code, { timeout: clampTimeout(timeout) });
     context.recordExecution('python', code, result);
     try {
       await logSystemEvent('coder', 'CODE_EXECUTED', `Python: ${result.success ? 'ok' : 'fail'} ${result.duration}ms`);
@@ -91,7 +102,7 @@ router.post('/python', async (req, res) => {
     });
   } catch (err) {
     console.error('[EXECUTION ERROR]', err.message);
-    res.status(500).json({ error: 'Execution failed', details: err.message });
+    res.status(500).json({ error: 'Execution failed' });
   }
 });
 
@@ -113,7 +124,7 @@ router.post('/shell', async (req, res) => {
     }
 
     const context = getContext(sessionId);
-    const result = await executeShell(command, { timeout });
+    const result = await executeShell(command, { timeout: clampTimeout(timeout) });
     context.recordExecution('shell', command, result);
     try {
       await logSystemEvent('devops', 'COMMAND_EXECUTED', `Shell: ${result.success ? 'ok' : 'fail'} ${result.duration}ms`);
@@ -129,7 +140,7 @@ router.post('/shell', async (req, res) => {
     });
   } catch (err) {
     console.error('[EXECUTION ERROR]', err.message);
-    res.status(500).json({ error: 'Execution failed', details: err.message });
+    res.status(500).json({ error: 'Execution failed' });
   }
 });
 

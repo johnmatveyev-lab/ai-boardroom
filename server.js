@@ -18,7 +18,12 @@ import uploadRoutes from './routes/upload.js';
 import executionRoutes from './routes/execution.js';
 import modelsRoutes from './routes/models.js';
 import settingsRoutes from './routes/settings.js';
-import { requireAuth, requireWriteAuth } from './utils/auth.js';
+import {
+  requireAuth,
+  requireWriteAuth,
+  requireLocalToolsEnabled,
+  requireCodeExecEnabled,
+} from './utils/auth.js';
 import { rateLimiter } from './utils/rate_limiter.js';
 import { env } from './utils/env.js';
 
@@ -28,8 +33,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 const app = express();
+app.disable('x-powered-by');
 const PORT = Number(process.env.PORT) || 8080;
 const IS_VERCEL = process.env.VERCEL === '1' || !!process.env.VERCEL_ENV;
+const IS_TEST = process.env.NODE_ENV === 'test';
 
 function buildCorsOrigin() {
   const raw = (env('ALLOWED_ORIGINS', '') || '').trim();
@@ -84,14 +91,14 @@ app.use('/api/canvas', canvasRoutes);
 app.use('/api/upload', requireWriteAuth, uploadRoutes);
 app.use('/api/models', modelsRoutes);
 app.use('/api/settings', settingsRoutes);
-app.use('/api/tools', requireWriteAuth, toolsRoutes);
-app.use('/api/execution', requireAuth, executionRoutes);
+app.use('/api/tools', requireLocalToolsEnabled, toolsRoutes);
+app.use('/api/execution', requireCodeExecEnabled, executionRoutes);
 
 // Uploads not world-listable without knowing filename; still gated by obscurity — no directory index
 app.use('/uploads', express.static(join(__dirname, 'uploads'), { index: false, fallthrough: true }));
 
 app.get('/health', (_req, res) => {
-  res.json({ ok: true, service: 'ai-boardroom', version: '2.2.0' });
+  res.json({ ok: true, service: 'ai-boardroom', version: '2.3.0' });
 });
 
 app.use('/api', (req, res) => {
@@ -117,10 +124,10 @@ async function start() {
     /* ignore */
   }
 
-  if (IS_VERCEL) return;
+  if (IS_VERCEL || IS_TEST) return;
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`AI Boardroom v2.1 on 0.0.0.0:${PORT}`);
+    console.log(`AI Boardroom v2.3.0 on 0.0.0.0:${PORT}`);
   });
 }
 

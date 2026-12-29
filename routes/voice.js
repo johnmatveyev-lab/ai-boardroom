@@ -5,14 +5,15 @@
  */
 
 import { Router } from 'express';
-import fetch from 'node-fetch';
 import path from 'path';
 import fs from 'fs/promises';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import dotenv from 'dotenv';
 import { env } from '../utils/env.js';
-import { requireWriteAuth } from '../utils/auth.js';
+import { requireWriteAuth, localToolsEnabled } from '../utils/auth.js';
+import { ensureInsideWorkspace, parseSafeCommand } from './tools.js';
+import { readVault, appendVault } from '../utils/vault.js';
 import { VOICE_PROVIDERS } from '../utils/providers.js';
 import {
   XAI_VOICE_MODELS,
@@ -277,28 +278,22 @@ router.post('/token', async (req, res) => {
 });
 
 // ── Tool execution for voice function calls ──────────────────────────────
-const ALLOWED_BINARIES = new Set([
-  'ls', 'pwd', 'echo', 'cat', 'head', 'tail', 'wc', 'date',
-  'node', 'npm', 'python3', 'python', 'git',
-]);
-
-function ensureInsideWorkspace(targetPath) {
-  const resolvedBase = path.resolve(BASE_WORKSPACE);
-  const resolvedTarget = path.resolve(targetPath);
-  if (resolvedTarget !== resolvedBase && !resolvedTarget.startsWith(resolvedBase + path.sep)) {
-    throw new Error('Security Exception: Path escapes workspace');
-  }
-  return resolvedTarget;
-}
-
 async function executeVoiceTool(name, args = {}, clientKeys = {}) {
+  if (name === 'read_file' || name === 'write_file' || name === 'execute_cli_command') {
+    if (!localToolsEnabled()) {
+      throw new Error('Local workspace tools are disabled (set ENABLE_LOCAL_TOOLS=true to enable).');
+    }
+  }
   if (name === 'read_file') {
-    const targetPath = ensureInsideWorkspace(path.resolve(BASE_WORKSPACE, args.filePath || args.path));
+    const rawPath = args.filePath || args.path;
+    if (!rawPath || typeof rawPath !== 'string') throw new Error('filePath is required');
+    const targetPath = await ensureInsideWorkspace(path.resolve(BASE_WORKSPACE, rawPath), { mustExist: true });
     const content = await fs.readFile(targetPath, 'utf-8');
     return { content: content.slice(0, 12000) };
   }
   if (name === 'write_file') {
-    const targetPath = ensureInsideWorkspace(path.resolve(BASE_WORKSPACE, args.filePath));
+    if (!args.filePath || typeof args.filePath !== 'string') throw new Error('filePath is required');
+    const targetPath = await ensureInsideWorkspace(path.resolve(BASE_WORKSPACE, args.filePath));
     const roots = [
       path.resolve(BASE_WORKSPACE, 'uploads'),
       path.resolve(BASE_WORKSPACE, 'obsidian_vault'),
@@ -312,15 +307,12 @@ async function executeVoiceTool(name, args = {}, clientKeys = {}) {
     return { success: true, path: args.filePath };
   }
   if (name === 'execute_cli_command') {
-    const command = String(args.command || '');
-    if (/[;&|`$<>\\\n\r]/.test(command)) throw new Error('Shell metacharacters not allowed');
-    const parts = command.trim().split(/\s+/);
-    const bin = parts[0];
-    if (!ALLOWED_BINARIES.has(bin)) throw new Error(`Binary not allowlisted: ${bin}`);
-    const { stdout, stderr } = await execFileAsync(bin, parts.slice(1), {
+    const parts = parseSafeCommand(String(args.command || ''));
+    const [bin, ...argv] = parts;
+    const { stdout, stderr } = await execFileAsync(bin, argv, {
       cwd: BASE_WORKSPACE,
       timeout: 10000,
-      maxBuffer: 2 * 1024 * 1024,
+      maxBuffer: 1024 * 1024,
       env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: process.env.LANG },
     });
     return { stdout: String(stdout).slice(0, 8000), stderr: String(stderr).slice(0, 2000) };
@@ -328,7 +320,7 @@ async function executeVoiceTool(name, args = {}, clientKeys = {}) {
   if (name === 'get_system_status') {
     return {
       platform: 'AI Boardroom',
-      version: '2.0.0',
+      version: '2.3.0',
       primaryProvider: 'nvidia',
       nvidiaConfigured: !!(clientKeys.nvidia || env('NVIDIA_API_KEY')),
       xaiConfigured: !!(clientKeys.xai || env('XAI_API_KEY')),
@@ -377,16 +369,11 @@ async function executeVoiceTool(name, args = {}, clientKeys = {}) {
     };
   }
   if (name === 'vault_read') {
-    const vaultPath = env('OBSIDIAN_VAULT_PATH', './obsidian_vault');
-    const target = ensureInsideWorkspace(path.resolve(vaultPath, args.path || ''));
-    const content = await fs.readFile(target, 'utf-8');
+    const content = await readVault(args.path || '');
     return { content: content.slice(0, 12000) };
   }
   if (name === 'vault_append') {
-    const vaultPath = env('OBSIDIAN_VAULT_PATH', './obsidian_vault');
-    const target = ensureInsideWorkspace(path.resolve(vaultPath, args.path || ''));
-    await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.appendFile(target, `\n${args.content || ''}\n`, 'utf-8');
+    await appendVault(args.path || '', String(args.content || ''));
     return { success: true };
   }
   throw new Error(`Unknown tool: ${name}`);

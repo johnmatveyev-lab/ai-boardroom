@@ -1,6 +1,6 @@
 # Security Audit Report: AI Boardroom
-**Date**: 2026-04-11  
-**Status**: ⚠️ CRITICAL VULNERABILITIES FOUND  
+**Date**: 2026-04-11 (Redacted & remediated in v2.3.0 on 2026-12-29)
+**Status**: Remediated in PR `fix/p0-security-stability` — rotate any previously exposed credentials immediately.
 **Severity Levels**: 3 CRITICAL, 4 HIGH, 3 MEDIUM
 
 ---
@@ -108,10 +108,10 @@ curl -X POST http://localhost:3001/api/execution/javascript \
   -H "Content-Type: application/json" \
   -d '{"code": "console.log(JSON.stringify(process.env))"}'
 
-# Response includes:
+# Response previously included process.env secrets (redacted):
 {
   "success": true,
-  "output": "{\"OPENROUTER_API_KEY\":\"sk-or-v1-...\",\"GEMINI_API_KEY\":\"AIzaSya...\",\"BOARDROOM_API_KEY\":\"boardroom_secret_key_123\"}"
+  "output": "{\"OPENROUTER_API_KEY\":\"[REDACTED]\",\"GEMINI_API_KEY\":\"[REDACTED]\",\"BOARDROOM_API_KEY\":\"[REDACTED]\"}"
 }
 
 # Read private files
@@ -156,9 +156,9 @@ const result = spawnSync('node', [codeFile], {
 **Vulnerability**:
 Both sensitive API keys are stored in plaintext and can be read by any code execution:
 ```
-OPENROUTER_API_KEY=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
-GEMINI_API_KEY=AIzaSyAugju4AisioybF8xhTaS4ZeMWoeyth90g
-BOARDROOM_API_KEY=boardroom_secret_key_123
+OPENROUTER_API_KEY=[REDACTED_ROTATE_IMMEDIATELY]
+GEMINI_API_KEY=[REDACTED_ROTATE_IMMEDIATELY]
+BOARDROOM_API_KEY=[REDACTED_ROTATE_IMMEDIATELY]
 ```
 
 **Risk Level**: 🔴 **CRITICAL**

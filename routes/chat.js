@@ -300,7 +300,7 @@ router.get('/board', (req, res) => {
   res.json({ members: getBoardMembers(roleModels) });
 });
 
-router.get('/status', (req, res) => {
+function statusHandler(req, res) {
   const clientKeys = extractClientKeys(req);
   const providerStatus = {};
   for (const id of Object.keys(PROVIDERS)) {
@@ -309,7 +309,7 @@ router.get('/status', (req, res) => {
   res.json({
     status: 'operational',
     platform: 'AI Boardroom',
-    version: '2.2.0',
+    version: '2.3.0',
     primaryProvider: 'nvidia',
     providers: providerStatus,
     nvidiaConfigured: providerStatus.nvidia,
@@ -326,7 +326,10 @@ router.get('/status', (req, res) => {
       agentMonitor: true,
     },
   });
-});
+}
+
+router.get('/status', statusHandler);
+router.get('/chat/status', statusHandler);
 
 router.get('/paperclip/agents', (_req, res) => {
   res.json({ agents: getAllAgents() });

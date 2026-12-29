@@ -3,7 +3,6 @@
  */
 
 import { Router } from 'express';
-import fetch from 'node-fetch';
 import {
   PROVIDERS,
   staticModelCatalog,

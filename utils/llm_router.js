@@ -3,7 +3,6 @@
  * Priority: NVIDIA NIM → role override → OpenRouter free → other configured providers
  */
 
-import fetch from 'node-fetch';
 import dotenv from 'dotenv';
 import {
   PROVIDERS,

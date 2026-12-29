@@ -3,6 +3,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { BOARD_MODELS } from '../utils/llm_router.js';
 import { readVault, writeVault, logSystemEvent } from '../utils/vault.js';
+import { requireWriteAuth } from '../utils/auth.js';
 
 const router = Router();
 const BASE_PATH = path.resolve(process.cwd());
@@ -82,7 +83,7 @@ router.get('/state', async (req, res) => {
   }
 });
 
-router.post('/state', async (req, res) => {
+router.post('/state', requireWriteAuth, async (req, res) => {
   try {
     const state = req.body;
     if (!state || typeof state !== 'object') {

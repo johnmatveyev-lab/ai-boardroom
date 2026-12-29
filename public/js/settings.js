@@ -2,7 +2,7 @@
  * settings.js — Setup checklist, provider keys, connectors, Grok Voice Agent
  * All secrets stay in localStorage on THIS browser only. Nothing is public.
  */
-
+(() => {
 const STORAGE_KEY = 'ai_boardroom_settings_v2';
 
 const DEFAULT_VOICE_AGENT = {
@@ -834,18 +834,23 @@ async function renderSettings() {
 }
 
 function escapeAttr(s) {
+  if (window.__boardroomUtils?.escapeAttr) return window.__boardroomUtils.escapeAttr(s);
   return String(s ?? '')
-    .replace(/&/g, '&')
-    .replace(/"/g, '"')
-    .replace(/</g, '<');
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 function escapeHtml(s) {
+  if (window.__boardroomUtils?.escapeHtml) return window.__boardroomUtils.escapeHtml(s);
   return String(s ?? '')
-    .replace(/&/g, '&')
-    .replace(/</g, '<')
-    .replace(/>/g, '>')
-    .replace(/"/g, '"');
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 if (document.readyState === 'loading') {
@@ -862,3 +867,4 @@ window.__boardroomSettings = {
   save,
   disconnectAll,
 };
+})();

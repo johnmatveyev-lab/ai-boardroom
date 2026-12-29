@@ -1,8 +1,8 @@
 /**
- * app.js — AI Boardroom frontend v2.1
+ * app.js — AI Boardroom frontend v2.3
  * Streaming chat · stop/regenerate · a11y · polished composer
  */
-
+(() => {
 const state = {
   activeRole: 'jarvis',
   sessionId: crypto.randomUUID(),
@@ -740,11 +740,12 @@ function renderMarkdown(text) {
 }
 
 function escapeHtml(text) {
+  if (window.__boardroomUtils?.escapeHtml) return window.__boardroomUtils.escapeHtml(text);
   return String(text ?? '')
-    .replace(/&/g, '&')
-    .replace(/</g, '<')
-    .replace(/>/g, '>')
-    .replace(/"/g, '"')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
 
@@ -906,3 +907,4 @@ window.__boardroom = {
   stopGeneration,
   api,
 };
+})();

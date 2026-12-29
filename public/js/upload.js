@@ -142,6 +142,23 @@ function initUploadDom() {
   });
 
   document.getElementById('sendBtn')?.addEventListener('click', handleSendWithFiles, true);
+
+  window.__boardroomUpload = {
+    hasFiles: () => pendingFiles.length > 0,
+    submitAttachedFiles: () => {
+      if (pendingFiles.length === 0) return;
+      const chatInput = document.getElementById('chatInput');
+      const text = chatInput?.value.trim() || '';
+      if (chatInput) {
+        chatInput.value = '';
+        chatInput.style.height = 'auto';
+      }
+      const fileNames = pendingFiles.map((f) => f.name).join(', ');
+      const displayText = text ? `${text}\n\n_Attached: ${fileNames}_` : `_Attached: ${fileNames}_`;
+      window.__boardroom?.appendMessage?.('user', displayText);
+      sendWithFiles(text);
+    },
+  };
 }
 
 function openPicker(input) {
@@ -194,9 +211,13 @@ async function sendWithFiles(textMessage) {
   formData.append('sessionId', state.sessionId);
   if (textMessage) formData.append('message', textMessage);
 
-  const extraHeaders = window.__boardroomSettings?.getProviderKeysHeader?.() || {};
+  const extraHeaders =
+    window.__boardroomSettings?.getAuthHeaders?.() ||
+    window.__boardroomSettings?.getProviderKeysHeader?.() ||
+    {};
   const typingEl = showTyping?.();
   if (state) state.isLoading = true;
+  window.__boardroom?.updateSendButton?.();
 
   try {
     const res = await fetch('/api/upload', {
@@ -207,7 +228,7 @@ async function sendWithFiles(textMessage) {
     const data = await res.json();
     if (typingEl && removeTyping) removeTyping(typingEl);
     if (!res.ok) {
-      appendMessage?.('assistant', `Upload error: ${data.error || 'Unknown error'}`, {
+      appendMessage?.('assistant', `Upload error: ${data.message || data.error || 'Unknown error'}`, {
         role: 'jarvis',
         model: 'error',
       });
@@ -227,6 +248,7 @@ async function sendWithFiles(textMessage) {
     });
   } finally {
     if (state) state.isLoading = false;
+    window.__boardroom?.updateSendButton?.();
   }
 }
 
@@ -280,6 +302,7 @@ function clearPendingFiles() {
 function updateAttachBtnState() {
   const btn = document.getElementById('attachBtn');
   if (btn) btn.classList.toggle('has-files', pendingFiles.length > 0);
+  window.__boardroom?.updateSendButton?.();
 }
 
 function renderFileChips() {
